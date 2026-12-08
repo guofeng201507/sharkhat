@@ -51,6 +51,16 @@ func TestRecorderIngest(t *testing.T) {
 		t.Fatalf("after append count=%d, want 2", n)
 	}
 
+	// The recorder's task_id survives the ingest: the Traffic list can filter
+	// worker-recorded exchanges by task.
+	rows, total, err := tr.Page(traffic.PageQuery{TaskID: "t1", RespMin: -1, RespMax: -1}, 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 2 || len(rows) != 2 || rows[0].TaskID != "t1" {
+		t.Fatalf("task filter = total %d rows %+v, want both exchanges attributed to t1", total, rows)
+	}
+
 	ingestRecorderOnce(dataDir, tr)
 	if n, _ := tr.Count(); n != 2 {
 		t.Fatalf("repeat pass re-ingested: count=%d, want 2", n)

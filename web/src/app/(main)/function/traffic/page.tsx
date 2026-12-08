@@ -133,6 +133,30 @@ export default function TrafficPage() {
   // HAR 1.2 import/export state
   const harInputRef = React.useRef<HTMLInputElement | null>(null);
 
+  // Task filter options: tasks whose recorder-captured exchanges can appear here.
+  const [taskOptions, setTaskOptions] = React.useState<{ id: string; label: string }[]>([]);
+  React.useEffect(() => {
+    let alive = true;
+    api
+      .tasks()
+      .then((r) => {
+        if (alive) {
+          setTaskOptions(
+            r.tasks.map((task) => ({
+              id: task.id,
+              label: task.name?.trim() || task.description.slice(0, 40),
+            })),
+          );
+        }
+      })
+      .catch(() => {
+        // The filter still works against an empty option list.
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   // Debounce the text filters so we don't refetch on every keystroke. One shared
   // timer: the reducer applies every input at once and resets the page only if
   // an applied value actually changed.
@@ -153,7 +177,8 @@ export default function TrafficPage() {
   const hasAdvancedFilter =
     Boolean(applied.body || applied.path || applied.respMin || applied.respMax) ||
     filters.status !== "all" ||
-    filters.rewritten !== "all";
+    filters.rewritten !== "all" ||
+    filters.taskId !== "all";
 
   // Filter and size changes reset the page inside the reducer; sort and company
   // live outside it, so they still reset to the first page here.
@@ -179,6 +204,7 @@ export default function TrafficPage() {
           sort: sort.field,
           order: sort.direction,
           company: companyId,
+          taskId: filters.taskId !== "all" ? filters.taskId : "",
         })
         .then((r) => {
           if (alive) dispatch({ type: "trafficLoaded", traffic: r });
@@ -214,6 +240,7 @@ export default function TrafficPage() {
     applied.path,
     filters.status,
     filters.rewritten,
+    filters.taskId,
     applied.respMin,
     applied.respMax,
     sort,
@@ -363,6 +390,7 @@ export default function TrafficPage() {
         path: applied.path,
         status: filters.status,
         rewritten: filters.rewritten,
+        taskId: filters.taskId !== "all" ? filters.taskId : "",
         respMin: applied.respMin,
         respMax: applied.respMax,
       });
@@ -661,6 +689,19 @@ export default function TrafficPage() {
                 {METHODS.map((m) => (
                   <SelectItem key={m} value={m}>
                     {m}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={filters.taskId} onValueChange={(taskId) => dispatch({ type: "taskFilterChanged", taskId })}>
+              <SelectTrigger size="sm" className="w-44">
+                <SelectValue placeholder={t("Task")} />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">{t("All tasks")}</SelectItem>
+                {taskOptions.map((task) => (
+                  <SelectItem key={task.id} value={task.id}>
+                    #{task.id} {task.label}
                   </SelectItem>
                 ))}
               </SelectContent>

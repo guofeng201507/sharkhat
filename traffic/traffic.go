@@ -52,7 +52,8 @@ CREATE TABLE IF NOT EXISTS exchanges (
   content_type TEXT,
   req_len      INTEGER,
   resp_len     INTEGER,
-  path         TEXT
+  path         TEXT,
+  task_id      TEXT NOT NULL DEFAULT ''
 );
 -- Replaces idx_ex_host(host): host lists skip the ts sort and Hosts() reads only the index.
 CREATE INDEX IF NOT EXISTS idx_ex_host_ts ON exchanges(host, ts);
@@ -448,6 +449,9 @@ func (t *Traffic) initIndex() error {
 	if _, err := conn.ExecContext(ctx, indexSchema); err != nil {
 		return err
 	}
+	if err := ensureExchangesTaskIDColumn(ctx, conn); err != nil {
+		return err
+	}
 	if err := ensureExchangeRewritesHookColumns(ctx, conn); err != nil {
 		return err
 	}
@@ -512,6 +516,45 @@ func ensureExchangeRewritesHookColumns(ctx context.Context, conn *sql.Conn) erro
 		if _, err := conn.ExecContext(ctx, col.ddl); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// ensureExchangesTaskIDColumn adds the task_id column to indexes created
+// before worker-recorded traffic carried task attribution (#946) and creates
+// its (task_id, ts) index. Panel-captured exchanges keep the empty default;
+// rows ingested from a task recorder name their task.
+func ensureExchangesTaskIDColumn(ctx context.Context, conn *sql.Conn) error {
+	rows, err := conn.QueryContext(ctx, `PRAGMA table_info(exchanges)`)
+	if err != nil {
+		return err
+	}
+	has := false
+	for rows.Next() {
+		var cid int
+		var name, ctype string
+		var notnull int
+		var dflt any
+		var pk int
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err != nil {
+			rows.Close()
+			return err
+		}
+		if name == "task_id" {
+			has = true
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if !has {
+		if _, err := conn.ExecContext(ctx, `ALTER TABLE exchanges ADD COLUMN task_id TEXT NOT NULL DEFAULT ''`); err != nil {
+			return err
+		}
+	}
+	if _, err := conn.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS idx_ex_task_ts ON exchanges(task_id, ts)`); err != nil {
+		return err
 	}
 	return nil
 }
@@ -1257,6 +1300,9 @@ type ExchangeMeta struct {
 	RespLen     int    `json:"resp_len"`
 	Path        string `json:"path"`
 	Rewritten   bool   `json:"rewritten"`
+	// TaskID names the sandbox task whose recorder captured the exchange; empty
+	// for panel-captured traffic (WebFetch, browser, ingest without a task).
+	TaskID string `json:"task_id,omitempty"`
 }
 
 const rewrittenExistsSQL = `EXISTS(SELECT 1 FROM exchange_rewrites r WHERE r.exchange_id=exchanges.id AND r.outcome='applied')`
@@ -1423,6 +1469,7 @@ type PageQuery struct {
 	Path      string   // url_template substring — the vulnerability's path
 	Status    string   // exact code ("404") or class bucket ("4xx")
 	Rewritten string   // all (default) | rewritten (or true) | original (or false)
+	TaskID    string   // exact recorder task id; empty = any origin
 	RespMin   int64    // minimum resp_len, or -1 when unset
 	RespMax   int64    // maximum resp_len, or -1 when unset
 	Sort      string   // ts | status | resp_len (default ts)
@@ -1504,6 +1551,9 @@ func (t *Traffic) pageWhere(f PageQuery) (where string, args []any) {
 	if cond, ok := rewriteFilterSQL(f.Rewritten); ok {
 		add(cond)
 	}
+	if v := strings.TrimSpace(f.TaskID); v != "" {
+		add("task_id=?", v)
+	}
 	if f.RespMin >= 0 {
 		add("resp_len>=?", f.RespMin)
 	}
@@ -1561,7 +1611,7 @@ func (t *Traffic) Page(f PageQuery, page, size int) (rows []ExchangeMeta, total 
 	}
 	// id embeds capture timestamp + sequence, so a trailing id DESC makes the order
 	// total and pagination stable even when the sort column has many ties.
-	sel := `SELECT id,ts,host,method,url_template,url,status,content_type,resp_len,path,` + rewrittenExistsSQL + ` FROM exchanges` +
+	sel := `SELECT id,ts,host,method,url_template,url,status,content_type,resp_len,path,task_id,` + rewrittenExistsSQL + ` FROM exchanges` +
 		where + ` ORDER BY ` + col + ` ` + dir + `, id DESC LIMIT ? OFFSET ?`
 	qargs := append(append([]any{}, args...), size, page*size)
 	rs, err := t.db.Query(sel, qargs...)
@@ -1571,7 +1621,7 @@ func (t *Traffic) Page(f PageQuery, page, size int) (rows []ExchangeMeta, total 
 	defer rs.Close()
 	for rs.Next() {
 		var m ExchangeMeta
-		if err := rs.Scan(&m.ID, &m.TS, &m.Host, &m.Method, &m.URLTemplate, &m.URL, &m.Status, &m.ContentType, &m.RespLen, &m.Path, &m.Rewritten); err != nil {
+		if err := rs.Scan(&m.ID, &m.TS, &m.Host, &m.Method, &m.URLTemplate, &m.URL, &m.Status, &m.ContentType, &m.RespLen, &m.Path, &m.TaskID, &m.Rewritten); err != nil {
 			return nil, 0, err
 		}
 		rows = append(rows, m)
@@ -1585,8 +1635,8 @@ func (t *Traffic) Page(f PageQuery, page, size int) (rows []ExchangeMeta, total 
 // when it was captured.
 func (t *Traffic) Meta(id string) (ExchangeMeta, error) {
 	var m ExchangeMeta
-	err := t.db.QueryRow(`SELECT id,ts,host,method,url_template,url,status,content_type,resp_len,path,`+rewrittenExistsSQL+` FROM exchanges WHERE id=?`, id).
-		Scan(&m.ID, &m.TS, &m.Host, &m.Method, &m.URLTemplate, &m.URL, &m.Status, &m.ContentType, &m.RespLen, &m.Path, &m.Rewritten)
+	err := t.db.QueryRow(`SELECT id,ts,host,method,url_template,url,status,content_type,resp_len,path,task_id,`+rewrittenExistsSQL+` FROM exchanges WHERE id=?`, id).
+		Scan(&m.ID, &m.TS, &m.Host, &m.Method, &m.URLTemplate, &m.URL, &m.Status, &m.ContentType, &m.RespLen, &m.Path, &m.TaskID, &m.Rewritten)
 	if err != nil {
 		return ExchangeMeta{}, err
 	}

@@ -920,6 +920,8 @@ export interface TrafficExchange {
   content_type: string;
   resp_len: number;
   rewritten?: boolean;
+  /** Sandbox task whose recorder captured this exchange; empty for panel traffic. */
+  task_id?: string;
 }
 
 export interface TrafficRewriteStats {

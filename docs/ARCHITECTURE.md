@@ -27,6 +27,7 @@ numbered migrations from `db/migrations/*.sql`, recording name + SHA-256 in
 | Package | Responsibility | Notes |
 | --- | --- | --- |
 | `cmd/artex` | Process entry point | Flags (`-addr`, `-data`, `-proxy`), startup config snapshot, signal handling, graceful drain |
+| `cmd/artex-recorder` | Per-task recorder sidecar | MITM + JSONL of sandboxed worker HTTP(S) (#946); see [traffic-recorder-sidecar.md](traffic-recorder-sidecar.md) |
 | `config` | Resolve config file + env | `Path`, `Load`, `PostgresDSN`, `SkillDir`, `KeyDir`, `Redact`. Env wins over file |
 | `db` | All persistence | `DB`, `Manager`-independent stores; AES-256-GCM secret columns in `secrets.go` |
 | `agent` | LLM roles and tools | `goals`, `planner`, `worker`, `mainagent`, `retester`; `ToolSet` in `tools.go`; tool catalog in `toolcatalog.go` |
@@ -73,6 +74,17 @@ binary via `server/webui_embed.go` when built with `-tags embedui`.
    linked to captured traffic (`traffic/evidence.go`, `db/finding_traffic.go`).
 8. **Completion.** `prove_goal` marks a goal met; the last met goal completes the task.
    `goal_met` is deliberately unbound by default because it bypasses per-goal proof.
+
+### Sandboxed traffic recording (fork addition)
+
+Panel-side tools (WebFetch, http custom tools) reach the recording MITM through an
+exact-endpoint exemption in the sandbox dialer, so their calls are recorded under
+`ARTEX_SANDBOX=required` as well. Worker shell traffic is recorded by a per-task
+recorder sidecar (`artex-rec-<id>`, `ARTEX_SANDBOX_RECORDER_ENABLED=1`): worker →
+recorder (MITM, JSONL) → egress proxy (scope + policy audit) → target, with the panel
+tailing the JSONL into the traffic store. Exchanges carry `task_id`, so `GET /api/traffic`
+and the Traffic page filter by task. Design, limits and host gotchas:
+[traffic-recorder-sidecar.md](traffic-recorder-sidecar.md).
 
 ## 4. Execution control
 

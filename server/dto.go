@@ -195,6 +195,7 @@ type TrafficExchangeDTO struct {
 	ContentType string `json:"content_type"`
 	RespLen     int    `json:"resp_len"`
 	Rewritten   bool   `json:"rewritten"`
+	TaskID      string `json:"task_id,omitempty"`
 }
 
 func trafficDTOs(ex []traffic.ExchangeMeta) []TrafficExchangeDTO {
@@ -210,6 +211,7 @@ func trafficDTOs(ex []traffic.ExchangeMeta) []TrafficExchangeDTO {
 			ContentType: e.ContentType,
 			RespLen:     e.RespLen,
 			Rewritten:   e.Rewritten,
+			TaskID:      e.TaskID,
 		})
 	}
 	return out

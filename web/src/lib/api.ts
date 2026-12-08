@@ -982,6 +982,7 @@ export const api = {
       sort?: string;
       order?: string;
       company?: number | null;
+      taskId?: string;
     } = {},
   ) =>
     get<TrafficResp>(
@@ -997,7 +998,8 @@ export const api = {
         (opts.respMax ? `&resp_max=${encodeURIComponent(opts.respMax)}` : "") +
         (opts.sort ? `&sort=${encodeURIComponent(opts.sort)}` : "") +
         (opts.order ? `&order=${encodeURIComponent(opts.order)}` : "") +
-        (opts.company ? `&company=${opts.company}` : ""),
+        (opts.company ? `&company=${opts.company}` : "") +
+        (opts.taskId ? `&task_id=${encodeURIComponent(opts.taskId)}` : ""),
     ),
   trafficExchange: (id: string) => get<TrafficDetail>(`/traffic/exchange?id=${encodeURIComponent(id)}`),
   // One page of a WebSocket/SSE exchange's messages, in order.
@@ -1041,6 +1043,7 @@ export const api = {
       path?: string;
       status?: string;
       rewritten?: string;
+      taskId?: string;
       respMin?: string;
       respMax?: string;
     } = {},
@@ -1054,6 +1057,7 @@ export const api = {
     if (opts.path) qs.set("path", opts.path);
     if (opts.status && opts.status !== "all") qs.set("status", opts.status);
     if (opts.rewritten && opts.rewritten !== "all") qs.set("rewritten", opts.rewritten);
+    if (opts.taskId) qs.set("task_id", opts.taskId);
     if (opts.respMin) qs.set("resp_min", opts.respMin);
     if (opts.respMax) qs.set("resp_max", opts.respMax);
     const suffix = qs.toString();

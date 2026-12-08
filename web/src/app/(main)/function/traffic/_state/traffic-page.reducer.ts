@@ -45,6 +45,8 @@ export type TrafficFilters = {
   status: string;
   /** "all" | "rewritten" | "original"; applies immediately. */
   rewritten: string;
+  /** "all" or a sandbox task id: only exchanges its recorder captured. */
+  taskId: string;
 };
 
 export type TrafficList = {
@@ -102,6 +104,7 @@ export type TrafficPageAction =
   | { type: "methodChanged"; method: string }
   | { type: "statusFilterChanged"; status: string }
   | { type: "rewrittenFilterChanged"; rewritten: string }
+  | { type: "taskFilterChanged"; taskId: string }
   | { type: "advancedFiltersCleared" }
   | { type: "previousPageRequested" }
   | { type: "nextPageRequested"; pageCount: number }
@@ -135,6 +138,7 @@ export function createTrafficPageState(): TrafficPageState {
       input: { ...emptyTextFilters },
       applied: { ...emptyTextFilters },
       method: "all",
+      taskId: "all",
       status: "all",
       rewritten: "all",
     },
@@ -198,19 +202,24 @@ export function trafficPageReducer(state: TrafficPageState, action: TrafficPageA
     case "rewrittenFilterChanged":
       if (action.rewritten === state.filters.rewritten) return state;
       return withFilters(state, { ...state.filters, rewritten: action.rewritten });
+    case "taskFilterChanged":
+      if (action.taskId === state.filters.taskId) return state;
+      return withFilters(state, { ...state.filters, taskId: action.taskId });
     case "advancedFiltersCleared": {
-      const { input, applied, status, rewritten } = state.filters;
+      const { input, applied, status, rewritten, taskId } = state.filters;
       const filters: TrafficFilters = {
         ...state.filters,
         input: { ...input, body: "", path: "", respMin: "", respMax: "" },
         applied: { ...applied, body: "", path: "", respMin: "", respMax: "" },
         status: "all",
         rewritten: "all",
+        taskId: "all",
       };
       const appliedChanged =
         Boolean(applied.body || applied.path || applied.respMin || applied.respMax) ||
         status !== "all" ||
-        rewritten !== "all";
+        rewritten !== "all" ||
+        taskId !== "all";
       return appliedChanged ? withFilters(state, filters) : { ...state, filters };
     }
     // Previous only stops at the first page (the slice clamps it); it does not clamp to the

@@ -83,3 +83,37 @@ func TestRecordExternalRejectsBadInput(t *testing.T) {
 		t.Fatalf("rejected exchanges were stored: count=%d", n)
 	}
 }
+
+func TestRecordExternalTaskAttribution(t *testing.T) {
+	tr, _ := openTraffic(t)
+	for _, e := range []ExternalExchange{
+		{Method: "GET", URL: "https://example.com/a", Status: 200, TaskID: "7"},
+		{Method: "GET", URL: "https://example.com/b", Status: 200, TaskID: "8"},
+		{Method: "GET", URL: "https://example.com/c", Status: 200},
+	} {
+		if err := tr.RecordExternal(e); err != nil {
+			t.Fatalf("RecordExternal %s: %v", e.URL, err)
+		}
+	}
+	rows, total, err := tr.Page(PageQuery{TaskID: "7", RespMin: -1, RespMax: -1}, 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 1 || len(rows) != 1 || rows[0].URL != "https://example.com/a" || rows[0].TaskID != "7" {
+		t.Fatalf("task 7 filter = total %d rows %+v, want only example.com/a with task_id 7", total, rows)
+	}
+	rows, total, err = tr.Page(PageQuery{RespMin: -1, RespMax: -1}, 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 3 {
+		t.Fatalf("unfiltered total = %d, want 3", total)
+	}
+	seen := map[string]string{}
+	for _, r := range rows {
+		seen[r.URL] = r.TaskID
+	}
+	if seen["https://example.com/c"] != "" {
+		t.Fatalf("panel-style exchange must keep an empty task_id, got %q", seen["https://example.com/c"])
+	}
+}
