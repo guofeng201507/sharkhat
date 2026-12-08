@@ -57,6 +57,7 @@ type taskContainers struct {
 	workerID   string
 	proxyID    string
 	recorderID string
+	recorderIP string // task-network address of the recorder (worker HTTP_PROXY target)
 	netName    string
 	scopeHash  string
 	// cleanupMu serializes creation, recovery on exec, and cleanup for this task.
@@ -685,7 +686,6 @@ func (b *DockerBackend) ensureTaskState(ctx context.Context, tc *taskContainers,
 	tc.netName = netName
 	proxyName := "artex-egress-" + taskID
 	workerName := "artex-worker-" + taskID
-	recorderName := "artex-rec-" + taskID
 	sh := scopeFingerprint(scopeDomains, scopeCIDRs)
 
 	if tc.scopeHash == sh {
@@ -695,8 +695,17 @@ func (b *DockerBackend) ensureTaskState(ctx context.Context, tc *taskContainers,
 			tc.proxyID = ""
 		}
 		if proxyOK {
+			prevRecorderIP := tc.recorderIP
 			if err := b.ensureRecorder(ctx, tc); err != nil {
 				return nil, err
+			}
+			if b.cfg.RecorderEnabled && tc.recorderIP != prevRecorderIP && tc.workerID != "" {
+				// The worker's HTTP_PROXY embeds the recorder's address; a new
+				// address needs a fresh worker environment.
+				if err := b.removeContainer(ctx, tc.workerID); err != nil {
+					return nil, err
+				}
+				tc.workerID = ""
 			}
 			if err := b.ensureWorkerStarted(ctx, tc); err != nil {
 				return nil, err
@@ -735,6 +744,13 @@ func (b *DockerBackend) ensureTaskState(ctx context.Context, tc *taskContainers,
 		// The old proxy goes first: it must not outlive a failed replacement.
 		b.removeContainer(ctx, proxyName)
 		tc.proxyID = ""
+		// The recorder's upstream is the proxy's task-network address; a
+		// replaced proxy gets a new one, so the recorder is replaced too.
+		if tc.recorderID != "" {
+			b.removeContainer(ctx, tc.recorderID)
+			tc.recorderID = ""
+			tc.recorderIP = ""
+		}
 		never, err := b.proxyNeverList(ctx, netName)
 		if err != nil {
 			return nil, err
@@ -790,8 +806,15 @@ func (b *DockerBackend) ensureTaskState(ctx context.Context, tc *taskContainers,
 
 	// The recorder sidecar must be up (and its CA trusted by the worker's
 	// toolchain, see worker CA env below) before the worker starts commands.
+	prevRecorderIP := tc.recorderIP
 	if err := b.ensureRecorder(ctx, tc); err != nil {
 		return nil, err
+	}
+	if b.cfg.RecorderEnabled && tc.recorderIP != prevRecorderIP && tc.workerID != "" {
+		if err := b.removeContainer(ctx, tc.workerID); err != nil {
+			return nil, err
+		}
+		tc.workerID = ""
 	}
 
 	// Recover does not know the proxy's scope. After reconciling the proxy,
@@ -809,10 +832,15 @@ func (b *DockerBackend) ensureTaskState(ctx context.Context, tc *taskContainers,
 		// With the recorder on, HTTP(S) goes through artex-rec-<id> first: it
 		// MITMs, records, and forwards to the egress proxy, which stays the
 		// policy enforcement point. The SOCKS leg stays direct to egress and is
-		// unrecorded in v1 (#946).
+		// unrecorded in v1 (#946). The recorder is addressed by its task-network
+		// IP: the worker resolves no names, and under the gVisor runtime the
+		// embedded Docker DNS does not answer anyway.
 		httpProxyURL := proxyURL
 		if b.cfg.RecorderEnabled {
-			httpProxyURL = fmt.Sprintf("http://%s:%d", recorderName, DefaultRecorderPort)
+			if tc.recorderIP == "" {
+				return nil, fmt.Errorf("recorder is enabled but its address is unknown for task %s", taskID)
+			}
+			httpProxyURL = fmt.Sprintf("http://%s:%d", tc.recorderIP, DefaultRecorderPort)
 		}
 		workerEnv := []string{
 			"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
@@ -893,18 +921,32 @@ func (b *DockerBackend) ensureTaskState(ctx context.Context, tc *taskContainers,
 // the feature is off. The CA key lives in the audit dir (never mounted into
 // the worker); only the certificate is copied into the workspace where the
 // worker's CA env vars point.
+//
+// Both hops are addressed by container IP: under the gVisor runtime the
+// embedded Docker DNS (127.0.0.11) does not answer, so the recorder names its
+// upstream by address and the worker names the recorder the same way.
 func (b *DockerBackend) ensureRecorder(ctx context.Context, tc *taskContainers) error {
 	if !b.cfg.RecorderEnabled {
 		return nil
 	}
 	taskID := tc.taskID
 	name := "artex-rec-" + taskID
+	proxyIP, err := b.containerIPOn(ctx, tc.proxyID, tc.netName)
+	if err != nil {
+		return fmt.Errorf("recorder: resolve egress proxy address: %w", err)
+	}
+	upstream := fmt.Sprintf("http://%s:%d", proxyIP, DefaultProxyPort)
 	if tc.recorderID != "" && b.startContainer(ctx, tc.recorderID) == nil {
-		return b.copyRecorderCA(taskID)
+		ip, ipErr := b.containerIPOn(ctx, tc.recorderID, tc.netName)
+		if ipErr == nil {
+			tc.recorderIP = ip
+			return b.copyRecorderCA(taskID)
+		}
 	}
 	if tc.recorderID != "" {
 		b.removeContainer(ctx, tc.recorderID)
 		tc.recorderID = ""
+		tc.recorderIP = ""
 	}
 	b.removeContainer(ctx, name)
 
@@ -925,7 +967,7 @@ func (b *DockerBackend) ensureRecorder(ctx context.Context, tc *taskContainers) 
 		"Env": []string{
 			"ARTEX_TASK_ID=" + taskID,
 			fmt.Sprintf("ARTEX_RECORDER_LISTEN=:%d", DefaultRecorderPort),
-			fmt.Sprintf("ARTEX_RECORDER_UPSTREAM=http://artex-egress-%s:%d", taskID, DefaultProxyPort),
+			"ARTEX_RECORDER_UPSTREAM=" + upstream,
 			"ARTEX_RECORDER_CA_DIR=/ca",
 			"ARTEX_RECORDER_OUT=/out/recorder.jsonl",
 		},
@@ -957,7 +999,40 @@ func (b *DockerBackend) ensureRecorder(ctx context.Context, tc *taskContainers) 
 		return err
 	}
 	tc.recorderID = rid
+	if ip, ipErr := b.containerIPOn(ctx, rid, tc.netName); ipErr == nil {
+		tc.recorderIP = ip
+	}
 	return b.copyRecorderCA(taskID)
+}
+
+// containerIPOn returns a container's address on one network.
+func (b *DockerBackend) containerIPOn(ctx context.Context, id, network string) (string, error) {
+	if strings.TrimSpace(id) == "" {
+		return "", errors.New("empty container id")
+	}
+	resp, err := b.dockerDo(ctx, http.MethodGet, "/containers/"+url.PathEscape(id)+"/json", nil)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		return "", fmt.Errorf("inspect container %s: HTTP %d", id, resp.StatusCode)
+	}
+	var info struct {
+		NetworkSettings struct {
+			Networks map[string]struct {
+				IPAddress string `json:"IPAddress"`
+			} `json:"Networks"`
+		} `json:"NetworkSettings"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&info); err != nil {
+		return "", err
+	}
+	ip := info.NetworkSettings.Networks[network].IPAddress
+	if ip == "" {
+		return "", fmt.Errorf("container %s has no address on network %s", id, network)
+	}
+	return ip, nil
 }
 
 // copyRecorderCA waits briefly for the recorder to write its CA certificate,
