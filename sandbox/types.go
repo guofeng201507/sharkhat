@@ -17,11 +17,17 @@ const (
 	EnvRunnerToken   = "ARTEX_RUNNER_TOKEN"
 	EnvWorkerImage   = "ARTEX_WORKER_IMAGE"
 	EnvProxyImage    = "ARTEX_EGRESS_PROXY_IMAGE"
-	EnvWorkspaceRoot = "ARTEX_WORKSPACE_ROOT"
-	EnvAuditRoot     = "ARTEX_AUDIT_ROOT"
-	EnvTaskNetPrefix = "ARTEX_TASK_NET_PREFIX"
-	EnvEgressNet     = "ARTEX_EGRESS_NET"
-	EnvRunnerBackend = "ARTEX_RUNNER_BACKEND"
+	EnvRecorderImage = "ARTEX_RECORDER_IMAGE"
+	// EnvRecorderEnabled turns on the per-task recorder sidecar (#946): worker
+	// HTTP(S) traffic is MITM-recorded by artex-rec-<id> before it reaches the
+	// egress proxy, and the panel tails the recorder's JSONL into the traffic
+	// store. Off by default; off reproduces the pre-#946 topology exactly.
+	EnvRecorderEnabled = "ARTEX_SANDBOX_RECORDER_ENABLED"
+	EnvWorkspaceRoot   = "ARTEX_WORKSPACE_ROOT"
+	EnvAuditRoot       = "ARTEX_AUDIT_ROOT"
+	EnvTaskNetPrefix   = "ARTEX_TASK_NET_PREFIX"
+	EnvEgressNet       = "ARTEX_EGRESS_NET"
+	EnvRunnerBackend   = "ARTEX_RUNNER_BACKEND"
 
 	BackendDocker     = "docker"
 	BackendKubernetes = "kubernetes"
@@ -30,13 +36,15 @@ const (
 	DefaultRunnerAddr    = ":8789"
 	DefaultWorkerImage   = "artex-worker:local"
 	DefaultProxyImage    = "artex-egress-proxy:local"
+	DefaultRecorderImage = "artex-recorder:local"
 	DefaultWorkspaceRoot = "/app/data/tasks"
 	DefaultAuditRoot     = "/app/data/egress-audit"
 	DefaultTaskNetPrefix = "artex-task-"
 	DefaultEgressNet     = "egress-net"
 
-	DefaultProxyPort = 3128
-	DefaultSocksPort = 1080
+	DefaultProxyPort    = 3128
+	DefaultSocksPort    = 1080
+	DefaultRecorderPort = 3128
 
 	DefaultTimeoutMS = 600000
 	MaxTimeoutMS     = 3600000
@@ -47,9 +55,10 @@ const (
 	LabelComponent = "artex.component"
 	LabelManagedBy = "artex.managed_by"
 
-	ComponentWorker = "worker"
-	ComponentProxy  = "egress-proxy"
-	ManagedByRunner = "artex-runner"
+	ComponentWorker   = "worker"
+	ComponentProxy    = "egress-proxy"
+	ComponentRecorder = "recorder"
+	ManagedByRunner   = "artex-runner"
 
 	WorkerUID = 10001
 	WorkerGID = 10001

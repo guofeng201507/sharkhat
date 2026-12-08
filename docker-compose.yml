@@ -92,6 +92,9 @@ services:
       # runner is part of this compose file; its token must be set in .env.
       ARTEX_SANDBOX: ${ARTEX_SANDBOX:-required}
       ARTEX_RUNNER_URL: ${ARTEX_RUNNER_URL:-http://artex-runner:8789}
+      # Panel side of the #946 recorder switch: tails the sidecar's JSONL into
+      # the traffic store. Keep equal to the runner's value (both read .env).
+      ARTEX_SANDBOX_RECORDER_ENABLED: ${ARTEX_SANDBOX_RECORDER_ENABLED:-}
       ARTEX_RUNNER_TOKEN: ${ARTEX_RUNNER_TOKEN:?Please set ARTEX_RUNNER_TOKEN in .env}
     ports:
       - "${ARTEX_BIND_ADDR:-127.0.0.1}:8787:8787"
@@ -128,6 +131,10 @@ services:
       ARTEX_RUNNER_TOKEN: ${ARTEX_RUNNER_TOKEN:?Please set ARTEX_RUNNER_TOKEN in .env}
       ARTEX_WORKER_IMAGE: ${ARTEX_WORKER_IMAGE:-artex-worker:local}
       ARTEX_EGRESS_PROXY_IMAGE: ${ARTEX_EGRESS_PROXY_IMAGE:-artex-egress-proxy:local}
+      # Per-task recorder sidecar (#946): when on, the runner starts
+      # artex-rec-<id> per task and the worker's HTTP(S) is recorded through it.
+      ARTEX_RECORDER_IMAGE: ${ARTEX_RECORDER_IMAGE:-artex-recorder:local}
+      ARTEX_SANDBOX_RECORDER_ENABLED: ${ARTEX_SANDBOX_RECORDER_ENABLED:-}
       ARTEX_WORKSPACE_ROOT: /app/data/tasks
       ARTEX_HOST_WORKSPACE_ROOT: ${ARTEX_HOST_WORKSPACE_ROOT:-./data/tasks}
       ARTEX_AUDIT_ROOT: /app/data/egress-audit
@@ -148,6 +155,13 @@ services:
       context: .
       dockerfile: Dockerfile.worker
     image: artex-worker:local
+    profiles: ["build-only"]
+
+  artex-recorder:
+    build:
+      context: .
+      dockerfile: Dockerfile.recorder
+    image: artex-recorder:local
     profiles: ["build-only"]
 
   artex-egress-proxy:

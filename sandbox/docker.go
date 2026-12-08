@@ -29,6 +29,12 @@ type DockerConfig struct {
 	SocketPath        string                // default /var/run/docker.sock
 	WorkerImage       string                // default artex-worker:local
 	ProxyImage        string                // default artex-egress-proxy:local
+	// RecorderEnabled starts the per-task recorder sidecar (#946): worker
+	// HTTP(S) traffic is MITM-recorded before the egress proxy, and the panel
+	// tails the recorder's JSONL into the traffic store. Off reproduces the
+	// pre-#946 topology exactly.
+	RecorderEnabled   bool
+	RecorderImage     string                // default artex-recorder:local
 	WorkspaceRoot     string                // panel/runner path, default /app/data/tasks
 	HostWorkspaceRoot string                // host path used in Docker bind mounts (defaults to WorkspaceRoot)
 	AuditRoot         string                // proxy-only egress audit log dir (never mounted into worker)
@@ -45,13 +51,14 @@ type DockerConfig struct {
 }
 
 type taskContainers struct {
-	mcps      map[string]*mcpContainer // protected by cleanupMu
-	mcpEpoch  uint64                   // protected by mu; invalidates calls arriving before pause/delete
-	taskID    string
-	workerID  string
-	proxyID   string
-	netName   string
-	scopeHash string
+	mcps       map[string]*mcpContainer // protected by cleanupMu
+	mcpEpoch   uint64                   // protected by mu; invalidates calls arriving before pause/delete
+	taskID     string
+	workerID   string
+	proxyID    string
+	recorderID string
+	netName    string
+	scopeHash  string
 	// cleanupMu serializes creation, recovery on exec, and cleanup for this task.
 	// Commands may execute concurrently, but lifecycle changes share this lock.
 	cleanupMu sync.Mutex
@@ -89,6 +96,9 @@ func NewDockerBackend(cfg DockerConfig) *DockerBackend {
 	}
 	if cfg.ProxyImage == "" {
 		cfg.ProxyImage = DefaultProxyImage
+	}
+	if cfg.RecorderImage == "" {
+		cfg.RecorderImage = DefaultRecorderImage
 	}
 	if cfg.WorkspaceRoot == "" {
 		cfg.WorkspaceRoot = DefaultWorkspaceRoot
@@ -207,6 +217,11 @@ func (b *DockerBackend) Recover(ctx context.Context) (int, error) {
 		switch c.Labels[LabelComponent] {
 		case ComponentWorker:
 			tc.workerID = c.ID
+		case ComponentRecorder:
+			// Adopted as-is: its only wiring is the task-network egress proxy
+			// name, and ensureTask restarts it if it stopped. The CA under the
+			// audit dir persists, so a restart keeps the worker's trust valid.
+			tc.recorderID = c.ID
 		case ComponentProxy:
 			// Its scope and never-list are not known here, and a runner update
 			// may have changed them: remove it. ensureTask starts a new one at
@@ -670,6 +685,7 @@ func (b *DockerBackend) ensureTaskState(ctx context.Context, tc *taskContainers,
 	tc.netName = netName
 	proxyName := "artex-egress-" + taskID
 	workerName := "artex-worker-" + taskID
+	recorderName := "artex-rec-" + taskID
 	sh := scopeFingerprint(scopeDomains, scopeCIDRs)
 
 	if tc.scopeHash == sh {
@@ -679,6 +695,9 @@ func (b *DockerBackend) ensureTaskState(ctx context.Context, tc *taskContainers,
 			tc.proxyID = ""
 		}
 		if proxyOK {
+			if err := b.ensureRecorder(ctx, tc); err != nil {
+				return nil, err
+			}
 			if err := b.ensureWorkerStarted(ctx, tc); err != nil {
 				return nil, err
 			}
@@ -769,6 +788,12 @@ func (b *DockerBackend) ensureTaskState(ctx context.Context, tc *taskContainers,
 		tc.scopeHash = sh
 	}
 
+	// The recorder sidecar must be up (and its CA trusted by the worker's
+	// toolchain, see worker CA env below) before the worker starts commands.
+	if err := b.ensureRecorder(ctx, tc); err != nil {
+		return nil, err
+	}
+
 	// Recover does not know the proxy's scope. After reconciling the proxy,
 	// start any tracked worker before reusing it, including workers found stopped
 	// after a Docker restart.
@@ -781,28 +806,47 @@ func (b *DockerBackend) ensureTaskState(ctx context.Context, tc *taskContainers,
 		b.removeContainer(ctx, workerName)
 		proxyURL := fmt.Sprintf("http://%s:%d", proxyName, DefaultProxyPort)
 		socksURL := fmt.Sprintf("socks5h://%s:%d", proxyName, DefaultSocksPort)
+		// With the recorder on, HTTP(S) goes through artex-rec-<id> first: it
+		// MITMs, records, and forwards to the egress proxy, which stays the
+		// policy enforcement point. The SOCKS leg stays direct to egress and is
+		// unrecorded in v1 (#946).
+		httpProxyURL := proxyURL
+		if b.cfg.RecorderEnabled {
+			httpProxyURL = fmt.Sprintf("http://%s:%d", recorderName, DefaultRecorderPort)
+		}
+		workerEnv := []string{
+			"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+			"HOME=/home/exec",
+			"LANG=C.UTF-8",
+			"TERM=xterm",
+			"PYTHONPYCACHEPREFIX=" + WorkerPycachePrefix,
+			"PYTHONDONTWRITEBYTECODE=1",
+			"PYTHONNOUSERSITE=1",
+			"HTTP_PROXY=" + httpProxyURL,
+			"HTTPS_PROXY=" + httpProxyURL,
+			"ALL_PROXY=" + socksURL,
+			"NO_PROXY=localhost,127.0.0.1",
+			"http_proxy=" + httpProxyURL,
+			"https_proxy=" + httpProxyURL,
+			"all_proxy=" + socksURL,
+			"no_proxy=localhost,127.0.0.1",
+		}
+		if b.cfg.RecorderEnabled {
+			// Trust the per-task recorder CA so curl, python, git and node
+			// verify the MITM-re-signed HTTPS normally. Only the certificate is
+			// copied into the workspace; the key stays in the audit dir the
+			// worker never mounts.
+			caPath := "/workspace/.artex/rec-ca.pem"
+			for _, k := range []string{"SSL_CERT_FILE", "CURL_CA_BUNDLE", "REQUESTS_CA_BUNDLE", "GIT_SSL_CAINFO", "NODE_EXTRA_CA_CERTS"} {
+				workerEnv = append(workerEnv, k+"="+caPath)
+			}
+		}
 		workerSpec := map[string]any{
 			"Image":      b.cfg.WorkerImage,
 			"Cmd":        []string{"/usr/local/bin/artex-exec-wrap", "--init"},
 			"User":       fmt.Sprintf("%d:%d", WorkerUID, WorkerGID),
 			"WorkingDir": "/workspace",
-			"Env": []string{
-				"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-				"HOME=/home/exec",
-				"LANG=C.UTF-8",
-				"TERM=xterm",
-				"PYTHONPYCACHEPREFIX=" + WorkerPycachePrefix,
-				"PYTHONDONTWRITEBYTECODE=1",
-				"PYTHONNOUSERSITE=1",
-				"HTTP_PROXY=" + proxyURL,
-				"HTTPS_PROXY=" + proxyURL,
-				"ALL_PROXY=" + socksURL,
-				"NO_PROXY=localhost,127.0.0.1",
-				"http_proxy=" + proxyURL,
-				"https_proxy=" + proxyURL,
-				"all_proxy=" + socksURL,
-				"no_proxy=localhost,127.0.0.1",
-			},
+			"Env":        workerEnv,
 			"Labels": map[string]string{
 				LabelTask:      taskID,
 				LabelComponent: ComponentWorker,
@@ -841,6 +885,103 @@ func (b *DockerBackend) ensureTaskState(ctx context.Context, tc *taskContainers,
 	}
 
 	return tc, nil
+}
+
+// ensureRecorder reconciles the per-task recorder sidecar (#946): a MITM
+// proxy that records the worker's HTTP(S) and forwards everything to the
+// task's egress proxy, which stays the policy enforcement point. A no-op when
+// the feature is off. The CA key lives in the audit dir (never mounted into
+// the worker); only the certificate is copied into the workspace where the
+// worker's CA env vars point.
+func (b *DockerBackend) ensureRecorder(ctx context.Context, tc *taskContainers) error {
+	if !b.cfg.RecorderEnabled {
+		return nil
+	}
+	taskID := tc.taskID
+	name := "artex-rec-" + taskID
+	if tc.recorderID != "" && b.startContainer(ctx, tc.recorderID) == nil {
+		return b.copyRecorderCA(taskID)
+	}
+	if tc.recorderID != "" {
+		b.removeContainer(ctx, tc.recorderID)
+		tc.recorderID = ""
+	}
+	b.removeContainer(ctx, name)
+
+	localCA := filepath.Join(b.localAuditDir(taskID), "rec-ca")
+	localOut := filepath.Join(b.localAuditDir(taskID), "rec")
+	if err := os.MkdirAll(localCA, 0o700); err != nil {
+		return fmt.Errorf("mkdir recorder CA dir: %w", err)
+	}
+	if err := os.MkdirAll(localOut, 0o775); err != nil {
+		return fmt.Errorf("mkdir recorder out dir: %w", err)
+	}
+	_ = os.Chown(localCA, WorkerUID, WorkerGID)
+	_ = os.Chown(localOut, WorkerUID, WorkerGID)
+
+	spec := map[string]any{
+		"Image": b.cfg.RecorderImage,
+		"User":  fmt.Sprintf("%d:%d", WorkerUID, WorkerGID),
+		"Env": []string{
+			"ARTEX_TASK_ID=" + taskID,
+			fmt.Sprintf("ARTEX_RECORDER_LISTEN=:%d", DefaultRecorderPort),
+			fmt.Sprintf("ARTEX_RECORDER_UPSTREAM=http://artex-egress-%s:%d", taskID, DefaultProxyPort),
+			"ARTEX_RECORDER_CA_DIR=/ca",
+			"ARTEX_RECORDER_OUT=/out/recorder.jsonl",
+		},
+		"Labels": map[string]string{
+			LabelTask:      taskID,
+			LabelComponent: ComponentRecorder,
+			LabelManagedBy: ManagedByRunner,
+		},
+		"HostConfig": map[string]any{
+			"ReadonlyRootfs": true,
+			"CapDrop":        []string{"ALL"},
+			"SecurityOpt":    []string{"no-new-privileges:true"},
+			"PidsLimit":      int64(128),
+			"Memory":         int64(256 << 20),
+			"NanoCpus":       int64(500_000_000),
+			"NetworkMode":    tc.netName,
+			"Binds": []string{
+				b.hostAuditDir(ctx, taskID) + "/rec-ca:/ca:rw",
+				b.hostAuditDir(ctx, taskID) + "/rec:/out:rw",
+			},
+		},
+	}
+	rid, err := b.createContainer(ctx, name, spec)
+	if err != nil {
+		return err
+	}
+	if err := b.startContainer(ctx, rid); err != nil {
+		b.removeContainer(ctx, rid)
+		return err
+	}
+	tc.recorderID = rid
+	return b.copyRecorderCA(taskID)
+}
+
+// copyRecorderCA waits briefly for the recorder to write its CA certificate,
+// then copies the certificate (never the key) into the worker workspace at
+// .artex/rec-ca.pem, where the worker's SSL_CERT_FILE & co point.
+func (b *DockerBackend) copyRecorderCA(taskID string) error {
+	src := filepath.Join(b.localAuditDir(taskID), "rec-ca", "mitmproxy-ca-cert.pem")
+	var lastErr error
+	for i := 0; i < 50; i++ {
+		data, err := os.ReadFile(src)
+		if err == nil {
+			dir := filepath.Join(b.localTaskDir(taskID), ".artex")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				return fmt.Errorf("mkdir workspace CA dir: %w", err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "rec-ca.pem"), data, 0o644); err != nil {
+				return fmt.Errorf("write workspace CA: %w", err)
+			}
+			return nil
+		}
+		lastErr = err
+		time.Sleep(100 * time.Millisecond)
+	}
+	return fmt.Errorf("recorder CA not ready for task %s: %w", taskID, lastErr)
 }
 
 // ensureWorkerStarted runs under the task lifecycle lock. Clear a stale ID only
@@ -1149,7 +1290,13 @@ func (b *DockerBackend) Delete(ctx context.Context, taskID string) error {
 	}
 	b.clearWorkerID(tc, workerID)
 
+	// Teardown order (reverse of dependency): worker -> recorder -> egress -> net.
 	var errs []error
+	if err := b.removeContainer(cctx, tc.recorderID); err != nil {
+		errs = append(errs, err)
+	} else {
+		tc.recorderID = ""
+	}
 	if err := b.removeContainer(cctx, tc.proxyID); err != nil {
 		errs = append(errs, err)
 	} else {

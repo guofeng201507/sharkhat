@@ -285,6 +285,18 @@ func run() int {
 		server.LogSandboxOffBanner()
 	}
 
+	// Ingest the per-task recorder sidecar's JSONL into the traffic store
+	// (#946): the runner starts artex-rec-<id> for worker HTTP(S) when the
+	// same switch is on, and the files land under the shared data dir.
+	if server.RecorderIngestEnabled() {
+		if mgr.Traffic() == nil {
+			slog.Warn("[traffic] ARTEX_SANDBOX_RECORDER_ENABLED is set but the traffic store is unavailable; worker traffic will not be ingested")
+		} else {
+			server.StartRecorderIngest(ctx, *dataDir, mgr.Traffic())
+			slog.Info("[traffic] recorder sidecar ingest enabled")
+		}
+	}
+
 	srv := server.New(ctx, mgr, skillDir, *dataDir, keyDir, server.WithSecretScrub(), server.WithTrustedProxies(trusted), server.WithExecPrivilege(priv), server.WithIsolationStatus(isolation), server.WithSharedBrowser(*sharedBrowser), server.WithSharedBrowserLockTimeout(*sharedBrowserLockTimeout), server.WithSandbox(sandboxClient, sandboxCfg.Mode))
 	// ReadTimeout bounds how long the request headers and body may take to arrive.
 	// It does not limit how long a handler runs, so an event stream stays open.

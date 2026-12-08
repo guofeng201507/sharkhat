@@ -25,6 +25,21 @@ func envOr(k, def string) string {
 	return def
 }
 
+// envBool reads a boolean switch: 1/true/yes/on (any case) is on, empty is
+// off, and any other value is a configuration error rather than a silent
+// guess — this switch changes the network topology, so a typo must not pick
+// either state quietly.
+func envBool(k string) (bool, error) {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(k))) {
+	case "", "0", "false", "no", "off":
+		return false, nil
+	case "1", "true", "yes", "on":
+		return true, nil
+	default:
+		return false, fmt.Errorf("invalid %s=%q (want 1/true/yes/on or 0/false/no/off)", k, os.Getenv(k))
+	}
+}
+
 // parseDNSList splits ARTEX_TASK_DNS (comma, space, tab or newline separated
 // IPv4/IPv6 addresses) into the DockerConfig.TaskDNS slice. Invalid entries
 // are dropped with a warning rather than failing the runner: DNS placement
@@ -52,6 +67,11 @@ func buildBackend() (sandbox.Backend, error) {
 	auditRoot := envOr(sandbox.EnvAuditRoot, sandbox.DefaultAuditRoot)
 	workerImage := envOr(sandbox.EnvWorkerImage, sandbox.DefaultWorkerImage)
 	proxyImage := envOr(sandbox.EnvProxyImage, sandbox.DefaultProxyImage)
+	recorderImage := envOr(sandbox.EnvRecorderImage, sandbox.DefaultRecorderImage)
+	recorderOn, err := envBool(sandbox.EnvRecorderEnabled)
+	if err != nil {
+		return nil, err
+	}
 
 	switch kind := strings.ToLower(envOr(sandbox.EnvRunnerBackend, sandbox.BackendDocker)); kind {
 	case sandbox.BackendDocker:
@@ -63,12 +83,14 @@ func buildBackend() (sandbox.Backend, error) {
 		if dh := strings.TrimSpace(os.Getenv("DOCKER_HOST")); strings.HasPrefix(dh, "unix://") {
 			sock = strings.TrimPrefix(dh, "unix://")
 		}
-		log.Printf("[runner] backend=docker socket=%s", sock)
+		log.Printf("[runner] backend=docker socket=%s recorder=%v", sock, recorderOn)
 		return sandbox.NewDockerBackend(sandbox.DockerConfig{
 			SocketPath:        sock,
 			MCPProfiles:       profiles,
 			WorkerImage:       workerImage,
 			ProxyImage:        proxyImage,
+			RecorderEnabled:   recorderOn,
+			RecorderImage:     recorderImage,
 			WorkspaceRoot:     wsRoot,
 			HostWorkspaceRoot: envOr("ARTEX_HOST_WORKSPACE_ROOT", wsRoot),
 			AuditRoot:         auditRoot,

@@ -1,0 +1,25 @@
+# ARTEX per-task recorder sidecar (#946). MITMs the worker's HTTP(S) traffic,
+# writes one JSON line per exchange, and forwards everything through the
+# task's egress proxy — it records, it never routes around policy.
+FROM --platform=$BUILDPLATFORM golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52 AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+ARG TARGETOS=linux
+ARG TARGETARCH
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o /out/artex-recorder ./cmd/artex-recorder
+
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends ca-certificates; \
+    rm -rf /var/lib/apt/lists/*; \
+    groupadd -g 10001 rec; \
+    useradd -u 10001 -g 10001 -d /home/rec -m -s /usr/sbin/nologin rec; \
+    find / -xdev -perm /6000 -type f -exec chmod a-s {} +
+
+COPY --from=build /out/artex-recorder /usr/local/bin/artex-recorder
+
+USER 10001:10001
+ENTRYPOINT ["/usr/local/bin/artex-recorder"]
