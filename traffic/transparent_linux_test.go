@@ -99,7 +99,7 @@ func TestTransparentTCPLinuxRealIptablesRedirect(t *testing.T) {
 	}()
 
 	// Redirect ONLY packets sourced from 127.0.0.3 destined to 127.0.0.2:<echoPort>
-	// into the transparent listener on <transPort>. ARTEX's own outbound dial uses
+	// into the transparent listener on <transPort>. SharkHat's own outbound dial uses
 	// default loopback source 127.0.0.1 and therefore bypasses REDIRECT cleanly.
 	iptArgs := []string{
 		"-t", "nat", "-A", "OUTPUT",

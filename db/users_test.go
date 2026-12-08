@@ -39,15 +39,15 @@ func rerunUsersMigration(t *testing.T, d *DB, dsn string) *DB {
 
 func mustBreakGlass(t *testing.T, d *DB) *User {
 	t.Helper()
-	u, err := d.GetUserByUsername("ARTEX")
+	u, err := d.GetUserByUsername("SharkHat")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if u == nil {
-		t.Fatal("ARTEX user missing after migration")
+		t.Fatal("SharkHat user missing after migration")
 	}
 	if !u.IsBreakGlass || u.Source != UserSourceLocal || u.DisabledAt != nil {
-		t.Fatalf("ARTEX user = %+v, want an enabled local break-glass account", u)
+		t.Fatalf("SharkHat user = %+v, want an enabled local break-glass account", u)
 	}
 	return u
 }
@@ -61,7 +61,7 @@ func countUsers(t *testing.T, d *DB) int {
 	return n
 }
 
-// A fresh install has no password yet: the seed creates ARTEX without a hash,
+// A fresh install has no password yet: the seed creates SharkHat without a hash,
 // and running the migration again neither fails nor adds a second row.
 func TestUsersMigrationFreshInstall(t *testing.T) {
 	dsn, d := openScratch(t, "users_fresh")
@@ -75,8 +75,8 @@ func TestUsersMigrationFreshInstall(t *testing.T) {
 	}
 }
 
-// An upgrade seeds ARTEX without copying the password hash: login still reads
-// the setting, which stays as it was. A rerun leaves an existing ARTEX row (in
+// An upgrade seeds SharkHat without copying the password hash: login still reads
+// the setting, which stays as it was. A rerun leaves an existing SharkHat row (in
 // any letter case) unchanged.
 func TestUsersMigrationUpgradeKeepsPasswordInSetting(t *testing.T) {
 	dsn, d := openScratch(t, "users_upgrade")

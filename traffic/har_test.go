@@ -197,7 +197,7 @@ func TestHARRoundTripPlainBase64BinaryEmptyAndLargeBlob(t *testing.T) {
 	if meta.Exported != 4 || meta.TotalMatched != 4 || meta.Truncated || meta.TruncatedReason != "" {
 		t.Fatalf("ExportHAR meta = %+v", meta)
 	}
-	if exported.Log.Version != "1.2" || exported.Log.Creator.Name != "ARTEX" || exported.Log.Creator.Version != "2.3.0" {
+	if exported.Log.Version != "1.2" || exported.Log.Creator.Name != "SharkHat" || exported.Log.Creator.Version != "2.3.0" {
 		t.Fatalf("ExportHAR header = %+v", exported.Log)
 	}
 	if len(exported.Log.Entries) != 4 {
@@ -504,7 +504,7 @@ func TestHARTwoIdenticalExchangesRoundTripPreservesBoth(t *testing.T) {
 	}
 	defer src.Close()
 
-	// Two distinct ARTEX exchanges recorded in the same second with identical
+	// Two distinct SharkHat exchanges recorded in the same second with identical
 	// method, URL, status, headers, and bodies.
 	for _, id := range []string{"dup-a", "dup-b"} {
 		if _, err := src.DB().Exec(`INSERT INTO exchanges(id,ts,host,method,url_template,url,status,content_type,req_len,resp_len,path)

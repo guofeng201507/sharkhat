@@ -148,7 +148,7 @@ func sessionTestServer(t *testing.T) (*Server, func() string) {
 	}
 	login := func() string {
 		t.Helper()
-		r := httptest.NewRequest("POST", "/api/auth/login", strings.NewReader(`{"username":"ARTEX","password":"correct-horse-1"}`))
+		r := httptest.NewRequest("POST", "/api/auth/login", strings.NewReader(`{"username":"SharkHat","password":"correct-horse-1"}`))
 		r.Header.Set("User-Agent", "session-test")
 		r.RemoteAddr = "192.0.2.7:1234"
 		w := httptest.NewRecorder()
@@ -204,7 +204,7 @@ func TestLoginCreatesSessionRow(t *testing.T) {
 		t.Errorf("row = %+v, want expiry %v, the user agent and the client IP", row, claims.ExpiresAt.Time)
 	}
 	if u, _ := s.m.pg.GetUserByUsername(artexUsername); u == nil || row.UserID != u.ID {
-		t.Errorf("row user = %d, want the ARTEX user", row.UserID)
+		t.Errorf("row user = %d, want the SharkHat user", row.UserID)
 	}
 	if got := protectedStatus(s, tok); got != 200 {
 		t.Fatalf("fresh session: status %d", got)
@@ -336,7 +336,7 @@ func TestLoginRacingPasswordChangeGetsOldVersion(t *testing.T) {
 		return string(hash), true, nil
 	}
 	w := httptest.NewRecorder()
-	s.login(w, httptest.NewRequest("POST", "/api/auth/login", strings.NewReader(`{"username":"ARTEX","password":"correct-horse-1"}`)), getSetting)
+	s.login(w, httptest.NewRequest("POST", "/api/auth/login", strings.NewReader(`{"username":"SharkHat","password":"correct-horse-1"}`)), getSetting)
 	if w.Code != 200 {
 		t.Fatalf("login status=%d body=%s", w.Code, w.Body.String())
 	}
@@ -616,7 +616,7 @@ func TestInitCreatesSessionAndRevokesOldOnes(t *testing.T) {
 	t.Cleanup(func() { _ = m.Close() })
 	u, err := m.pg.GetUserByUsername(artexUsername)
 	if err != nil || u == nil {
-		t.Fatalf("ARTEX user: %v, %v", u, err)
+		t.Fatalf("SharkHat user: %v, %v", u, err)
 	}
 	old := fmt.Sprintf("old-session-%d", time.Now().UnixNano())
 	if _, err := m.pg.CreateSession(old, u.ID, time.Now().Add(time.Hour), "", ""); err != nil {
@@ -717,9 +717,9 @@ func TestDisabledUserSessionRejected(t *testing.T) {
 	s, login := sessionTestServer(t)
 	artex, err := s.m.pg.GetUserByUsername(artexUsername)
 	if err != nil || artex == nil {
-		t.Fatalf("ARTEX user: %v, %v", artex, err)
+		t.Fatalf("SharkHat user: %v, %v", artex, err)
 	}
-	// ARTEX is the last break-glass user; a second one lets DisableUser run.
+	// SharkHat is the last break-glass user; a second one lets DisableUser run.
 	spare, err := s.m.pg.CreateUser(db.NewUser{Username: fmt.Sprintf("spare-break-glass-%d", time.Now().UnixNano())})
 	if err != nil {
 		t.Fatal(err)
@@ -761,7 +761,7 @@ func TestDisabledUserSessionRejected(t *testing.T) {
 		t.Errorf("disabled elsewhere, after sessionRecheck: status %d, want 401", got)
 	}
 
-	r := httptest.NewRequest("POST", "/api/auth/login", strings.NewReader(`{"username":"ARTEX","password":"correct-horse-1"}`))
+	r := httptest.NewRequest("POST", "/api/auth/login", strings.NewReader(`{"username":"SharkHat","password":"correct-horse-1"}`))
 	r.RemoteAddr = "192.0.2.8:1234"
 	w := httptest.NewRecorder()
 	s.authLogin(w, r)

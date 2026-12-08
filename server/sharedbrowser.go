@@ -30,7 +30,7 @@ import (
 // a 2FA prompt stopped the run: the agent could only describe the page in
 // ask_operator and hope the answer was typeable.
 //
-// Now ARTEX launches one persistent Chromium itself and points every browser MCP
+// Now SharkHat launches one persistent Chromium itself and points every browser MCP
 // at it over CDP (--cdp-endpoint). The operator watches the same browser live in
 // the web UI (Function → Browser), can take over to solve a CAPTCHA or sign in,
 // and hands it back; the agent continues in the same tab with the same cookies.
@@ -40,7 +40,7 @@ import (
 //   - Chromium runs as the executor identity (never root) and uses
 //     --remote-debugging-pipe on Unix so it binds no unauthenticated DevTools
 //     TCP port and writes no DevToolsActivePort file for agent Bash to read.
-//     Playwright MCP connects only through ARTEX's per-run token-authenticated
+//     Playwright MCP connects only through SharkHat's per-run token-authenticated
 //     CDP proxy (sharedbrowser_cdp_proxy.go).
 //   - Browser profiles are isolated per task or per chat session under
 //     <data>/browser-profiles/<scope> so cookies and storage never leak across
@@ -48,7 +48,7 @@ import (
 //   - With traffic capture on, Chromium trusts only the recording proxy CA SPKI
 //     pin (--ignore-certificate-errors-spki-list) and never passes
 //     --ignore-certificate-errors.
-//   - Policy: ARTEX does not apply anti-bot stealth flags
+//   - Policy: SharkHat does not apply anti-bot stealth flags
 //     (--disable-blink-features=AutomationControlled or HeadlessChrome UA
 //     rewriting). Human verification challenges are detected and handed off to
 //     the operator via ask_operator.
@@ -142,7 +142,7 @@ type sharedBrowser struct {
 	cdpProxy     *cdpProxy
 	profileScope string // isolated per-task / per-session scope
 	proxy        string
-	caSPKI       string // SHA-256 base64 SPKI pin of ARTEX's recording CA
+	caSPKI       string // SHA-256 base64 SPKI pin of SharkHat's recording CA
 	lastErr      string
 
 	pages    map[string]*sbPage
@@ -298,7 +298,7 @@ func findChromium() (string, error) {
 // sharedBrowserArgs builds the hardened Chromium command line:
 //   - On Unix (linux/darwin/etc.), uses --remote-debugging-pipe (zero listening
 //     TCP port so agent Bash cannot connect directly to Chromium).
-//   - Never passes --ignore-certificate-errors; trusts only ARTEX's capture CA
+//   - Never passes --ignore-certificate-errors; trusts only SharkHat's capture CA
 //     SPKI pin (--ignore-certificate-errors-spki-list) when caSPKI is non-empty.
 //   - Never passes anti-bot stealth flags (--disable-blink-features=AutomationControlled
 //     or --user-agent HeadlessChrome rewriting).
@@ -331,7 +331,7 @@ func sharedBrowserArgs(profileDir, proxy, caSPKI, goos string) []string {
 		args = append(args, "--proxy-server="+proxy)
 	}
 	if caSPKI != "" {
-		// Pin only ARTEX's recording-proxy CA public key; never disable TLS verification globally.
+		// Pin only SharkHat's recording-proxy CA public key; never disable TLS verification globally.
 		args = append(args, "--ignore-certificate-errors-spki-list="+caSPKI)
 	}
 	return append(args, "about:blank")

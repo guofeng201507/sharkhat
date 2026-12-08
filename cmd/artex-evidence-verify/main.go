@@ -1,6 +1,6 @@
 // artex-evidence-verify checks a findings Markdown ZIP (md-zip export) offline.
 //
-// It needs only the ZIP: no database, no running ARTEX, no credentials and no
+// It needs only the ZIP: no database, no running SharkHat, no credentials and no
 // network. It reads the archive in place and never extracts it.
 //
 // Exit status:

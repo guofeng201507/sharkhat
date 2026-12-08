@@ -129,7 +129,7 @@ func prepareExecScriptDir(p ExecPrivilege, dataDir string) (string, error) {
 }
 
 // prepareNormaTaskDir creates dir, the directory Norma keeps background-task output
-// in: os.TempDir()/norma, a path ARTEX does not choose. Norma creates it with the
+// in: os.TempDir()/norma, a path SharkHat does not choose. Norma creates it with the
 // first session and writes <session>/tasks/task_<n>.output below it from the server
 // process. The temp directory is world-writable: an executor process that runs
 // before that first session could create dir itself and place symlinks in it for

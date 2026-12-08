@@ -74,7 +74,7 @@ func pinnedDial(ctx context.Context, toolName string, scoped bool, network, addr
 	return scope.Interceptor.dialTarget(ctx, scope, toolName, network, addr, at)
 }
 
-// PinnedDialerDirect is PinnedDialer for a connection ARTEX opens itself to a
+// PinnedDialerDirect is PinnedDialer for a connection SharkHat opens itself to a
 // named hop, such as a custom HTTP tool's own proxy. The hop is not behind the
 // proxy: under a pin, a grant or a stored exemption the dial is checked and
 // opened on the addresses the decision compared, so a pin for its name cannot
@@ -310,7 +310,7 @@ type dialError struct {
 }
 
 func (e *dialError) Error() string {
-	msg := "[ARTEX platform control, not target defense] " + e.code + ": the connection to " + e.target + " was not opened: " + e.reason + "."
+	msg := "[SharkHat platform control, not target defense] " + e.code + ": the connection to " + e.target + " was not opened: " + e.reason + "."
 	if e.code == TargetApprovalPending {
 		msg += " An approval was requested. Retry the same call after the approval."
 	}

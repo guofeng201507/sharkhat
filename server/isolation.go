@@ -31,7 +31,7 @@ import (
 // DevNoIsolationFlag is the legacy command-line flag alias of the development escape.
 const DevNoIsolationFlag = "dev-insecure-no-isolation"
 
-// AllowUnisolatedEnv is the explicit environment opt-out that lets ARTEX start
+// AllowUnisolatedEnv is the explicit environment opt-out that lets SharkHat start
 // when IsolationSelfTest fails. Must be set to "1" to bypass fail-closed startup.
 const AllowUnisolatedEnv = "ARTEX_ALLOW_UNISOLATED"
 

@@ -198,7 +198,7 @@ type sessionClaims struct {
 	jwt.RegisteredClaims
 }
 
-// signSessionJWT issues an HS256 token for user ARTEX, bound to a password
+// signSessionJWT issues an HS256 token for user SharkHat, bound to a password
 // version and to the session row jti, expiring at exp. Only issueSession calls
 // it, after creating that row. A token without a jti is refused here, so no
 // new token can skip the session row.
@@ -312,7 +312,7 @@ var legacyTokenLog sync.Once
 // question 4); once jwtTTL has passed after the upgrade, this can go.
 //
 // The disabled state of the user is not checked here: these tokens are all
-// for ARTEX, the break-glass account, which db.DisableUser refuses to
+// for SharkHat, the break-glass account, which db.DisableUser refuses to
 // disable while it is the last enabled break-glass user, and no code in this
 // release disables users. The phase that adds other users and their
 // disabling must check it or drop this function.
@@ -328,7 +328,7 @@ func legacyTokenOK(c *sessionClaims) bool {
 }
 
 // artexUsername is the single account login accepts.
-const artexUsername = "ARTEX"
+const artexUsername = "SharkHat"
 
 // sessionStore is the part of *db.DB that backs session tokens. A field on
 // Server so tests can run login without PostgreSQL.
@@ -540,7 +540,7 @@ func newSessionID() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(buf), nil
 }
 
-// issueSession creates a session row for the ARTEX user and returns a token
+// issueSession creates a session row for the SharkHat user and returns a token
 // that carries its id. The row expires with the token. Expired rows are
 // deleted here too: login is rare and rate limited, so this keeps the table
 // small without a background job; a failed delete is logged and login goes on.
@@ -554,7 +554,7 @@ func (s *Server) issueSession(r *http.Request, version int64) (string, error) {
 		return "", err
 	}
 	if u == nil {
-		return "", errors.New("user ARTEX is missing (migration 0029 seeds it)")
+		return "", errors.New("user SharkHat is missing (migration 0029 seeds it)")
 	}
 	if u.DisabledAt != nil {
 		return "", errAccountDisabled

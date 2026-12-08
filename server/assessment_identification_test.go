@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	assessmentTestUA = "ARTEX-Assessment/1.0 (engagement=FS-17)"
+	assessmentTestUA = "SharkHat-Assessment/1.0 (engagement=FS-17)"
 	goTestUA         = "Go-http-client/1.1"
 	legacyTestUA     = "LegacyFixture/1.2"
 )
@@ -72,7 +72,7 @@ func TestAssessmentHTTPToolUserAgent(t *testing.T) {
 		want    string
 	}{
 		{name: "tagged task, noise off", ctx: tagged, want: assessmentTestUA},
-		{name: "configured without reference", ctx: base, want: "ARTEX-Assessment/1.0"},
+		{name: "configured without reference", ctx: base, want: "SharkHat-Assessment/1.0"},
 		{name: "unconfigured task after tagged task", ctx: untagged, want: goTestUA},
 		{name: "unscoped editor test", ctx: context.Background(), want: goTestUA},
 		{name: "conversation ID equals configured task ID", ctx: conversation, want: goTestUA},

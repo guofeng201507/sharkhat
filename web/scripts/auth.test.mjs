@@ -250,7 +250,7 @@ test("openSSE wires the token getter and clearSession into SSEStream", () => {
 
 test("a 401 from /auth/login keeps the session and reports the server message", async () => {
   const b = browser(() => ({ status: 401, body: '{"error":"Incorrect username or password"}' }));
-  const err = await b.api.login("ARTEX", "wrong").then(
+  const err = await b.api.login("SharkHat", "wrong").then(
     () => assert.fail("login should fail"),
     (e) => e,
   );
@@ -264,7 +264,7 @@ test("a 401 from /auth/login keeps the session and reports the server message", 
 
 test("a 401 from /auth/login without a JSON body falls back to Unauthorized", async () => {
   const b = browser(() => ({ status: 401, body: "<html>401</html>" }));
-  const err = await b.api.login("ARTEX", "wrong").then(
+  const err = await b.api.login("SharkHat", "wrong").then(
     () => assert.fail("login should fail"),
     (e) => e,
   );

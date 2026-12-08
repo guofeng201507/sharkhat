@@ -780,7 +780,7 @@ func (s *Server) runHTTPTool(ctx context.Context, key string, execRaw json.RawMe
 	// mode too: the sandbox scope says where the panel may connect, not which
 	// targets the operator approved.
 	if proxy := toolProxy.own; proxy != "" {
-		// The proxy is a direct hop: ARTEX dials it itself, so its pin binds
+		// The proxy is a direct hop: SharkHat dials it itself, so its pin binds
 		// the addresses the approval resolved, not the name alone.
 		if res := intercept.GateRenderedURL(intercept.WithDirectHop(ctx), key, gateProxyURL(proxy)); res.Code != "" {
 			return actool.Errorf(guard.TargetBlockMessage(res)), nil
