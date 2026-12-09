@@ -32,6 +32,9 @@ path `github.com/Autumn-27/artex`, `ARTEX_*` env vars, image/binary names (`arte
   - `ARTEX_BIND_ADDR=100.81.152.127`
   - `COMPOSE_FILE=docker-compose.yml:docker-compose.node01.yml`
 - Traffic capture: **ON** (System → Settings, `traffic_capture=true`).
+- Traffic retention: **OFF** (`traffic_retention_days=0`, keep forever). Set a day
+  window in System → Settings to enable the hourly sweep; "Prune now" runs it on
+  demand. Bound finding evidence is never deleted by retention.
 - LLM profile 1 `deepseek` (OpenAI-compatible, `https://api.deepseek.com/v1`,
   model `deepseek-flash`), active.
 - Tasks 1–14 are smoke tests (all paused/done). Task artifacts to know about:
@@ -58,6 +61,7 @@ path `github.com/Autumn-27/artex`, `ARTEX_*` env vars, image/binary names (`arte
 | `a6623cf3` | **record-or-deny**: egress HTTP+SOCKS5 serve only the recorder (allowlist file); recorder relays SOCKS5 with `socks.jsonl` audit |
 | `665e83c5` | SOCKS relay half-close fix (audit row must land) |
 | `1b79dd48` | Removed accidentally committed binary; `/artex-recorder` gitignored |
+| `46f205ba` | Traffic retention (`traffic_retention_days`, hourly sweep, Prune now) + Task filter in the Findings "Link traffic" picker |
 
 ## Architecture in one screen
 
@@ -149,10 +153,12 @@ Verification recipe (repeatable, ~2 min + LLM time):
 
 - SOCKS5/UDP/raw-TCP content recording is out of scope by design (#946 v1). A future
   option: peek the first bytes, MITM only TLS-over-SOCKS whose client trusts the CA.
-- No `task_id` filter on the Findings "Related Traffic" picker; no upstream sync process
-  (fork is ahead of BaaRai/ARTEX by the commits above — sync deliberately, expect conflicts
-  in `sandbox/docker.go`, `server/customtool.go`, `agent/sandbox.go`, `traffic/`).
-- Traffic 库无保留策略配置时的磁盘增长：watch `data/traffic` + `data/evidence` on long runs.
+- No upstream sync process (fork is ahead of BaaRai/ARTEX by the commits above — sync
+  deliberately, expect conflicts in `sandbox/docker.go`, `server/customtool.go`,
+  `agent/sandbox.go`, `traffic/`).
+- Disk growth is now bounded for raw traffic by `traffic_retention_days` (default off /
+  keep forever). `data/evidence` still grows with bound finding evidence by design;
+  unreferenced snapshots are reaped by the existing evidence GC after 24 h.
 - The old scratch clone `/Users/fengguo/Downloads/tmp/ARTEX` was deleted; do not recreate it.
 
 ## Conventions
