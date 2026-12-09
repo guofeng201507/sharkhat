@@ -1164,7 +1164,7 @@ Operational security properties:
 
 ## About this project
 
-This repository is the actively maintained community continuation of SharkHat, originally by [Autumn-27](https://github.com/Autumn-27). It diverges from the original with its own features and fixes, tracked in [CHANGELOG.md](CHANGELOG.md), under the same AGPL-3.0 license. The original repository is no longer public, so the link points to the author profile.
+SharkHat is a fork of [ARTEX](https://github.com/BaaRai/ARTEX), the actively maintained community continuation of the original ARTEX by [Autumn-27](https://github.com/Autumn-27). This fork adds its own features and fixes, tracked in [CHANGELOG.md](CHANGELOG.md), under the same AGPL-3.0 license. The original repository is no longer public, so the link points to the author profile.
 
 ---
 
@@ -1188,7 +1188,8 @@ network (for example as an online service), you must make the corresponding comp
 available to those users**.
 
 > **Important**: the open source license does not restrict how the software is used. The usage
-> restrictions and disclaimer below are additional terms from the maintainers.
+> restrictions and disclaimer below are an acceptable-use notice, not an additional term of the
+> AGPL-3.0 license.
 
 **SharkHat is an offensive-security tool. Use it only against systems you own, or that you are
 explicitly authorized to test (your own lab, your organization's assets, or a bug bounty /
