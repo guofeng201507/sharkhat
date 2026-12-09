@@ -1249,9 +1249,19 @@ Manual, from a source checkout:
 ```bash
 # Put ARTEX_RUNNER_TOKEN=$(openssl rand -hex 32) in .env once.
 docker compose build artex artex-runner
-docker compose --profile build-only build artex-worker artex-egress-proxy
+docker compose --profile build-only build artex-worker artex-egress-proxy artex-recorder
 docker compose up -d
 ```
+
+### Recording sandboxed worker traffic (fork addition)
+
+Worker shell traffic never reaches the panel's recording MITM on its own. Set
+`ARTEX_SANDBOX_RECORDER_ENABLED=1` and build `artex-recorder`: the runner then starts
+a per-task recorder sidecar, worker HTTP(S) is recorded into the Traffic page with
+task attribution (Task filter, HAR export, finding evidence), and the SOCKS5 leg is
+relayed with audit-only logging. The egress proxy then serves the recorder alone
+(record-or-deny), so a worker that dials egress directly is refused. Design, limits
+and operations: [docs/traffic-recorder-sidecar.md](docs/traffic-recorder-sidecar.md).
 
 From the published images:
 

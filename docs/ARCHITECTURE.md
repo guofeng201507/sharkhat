@@ -79,12 +79,15 @@ binary via `server/webui_embed.go` when built with `-tags embedui`.
 
 Panel-side tools (WebFetch, http custom tools) reach the recording MITM through an
 exact-endpoint exemption in the sandbox dialer, so their calls are recorded under
-`ARTEX_SANDBOX=required` as well. Worker shell traffic is recorded by a per-task
-recorder sidecar (`artex-rec-<id>`, `ARTEX_SANDBOX_RECORDER_ENABLED=1`): worker →
-recorder (MITM, JSONL) → egress proxy (scope + policy audit) → target, with the panel
-tailing the JSONL into the traffic store. Exchanges carry `task_id`, so `GET /api/traffic`
-and the Traffic page filter by task. Design, limits and host gotchas:
-[traffic-recorder-sidecar.md](traffic-recorder-sidecar.md).
+`ARTEX_SANDBOX=required` as well. Worker traffic is recorded by a per-task recorder
+sidecar (`artex-rec-<id>`, `ARTEX_SANDBOX_RECORDER_ENABLED=1`): HTTP(S) goes through
+the recorder's MITM (JSONL, settled into the traffic store by the panel), the SOCKS5
+leg is relayed and audited, and both then pass the egress proxy, which stays the last
+policy hop. With the sidecar on the egress proxy is **record-or-deny**: its HTTP and
+SOCKS5 listeners serve only the recorder's address (a runner-written allowlist file),
+so a client that skips the recorder is refused, not silently unrecorded. Exchanges
+carry `task_id`, so `GET /api/traffic` and the Traffic page filter by task. Design,
+limits and host gotchas: [traffic-recorder-sidecar.md](traffic-recorder-sidecar.md).
 
 ## 4. Execution control
 

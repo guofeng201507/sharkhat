@@ -53,9 +53,14 @@ Manual, from a source checkout (put `ARTEX_RUNNER_TOKEN` in `.env` once):
 
 ```bash
 docker compose build artex artex-runner
-docker compose --profile build-only build artex-worker artex-egress-proxy
+docker compose --profile build-only build artex-worker artex-egress-proxy artex-recorder
 docker compose up -d
 ```
+
+With `ARTEX_SANDBOX_RECORDER_ENABLED=1` the runner also starts a per-task recorder
+sidecar: worker HTTP(S) is MITM-recorded (with `task_id`) into the Traffic page, the
+SOCKS5 leg is relayed and audited, and the egress proxy serves the recorder alone
+(record-or-deny). See [traffic-recorder-sidecar.md](traffic-recorder-sidecar.md).
 
 From the published images:
 
