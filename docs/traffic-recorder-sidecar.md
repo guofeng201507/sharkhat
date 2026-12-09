@@ -29,6 +29,8 @@ Two fixes in this fork close the gap:
 ```
 worker ──HTTP(S)_PROXY──▶ artex-rec-<id> ──CONNECT/URI──▶ artex-egress-<id> ──▶ target
         (recorder IP)      MITM, JSONL       (proxy IP)     scope allow + DNS
+worker ──ALL_PROXY(SOCKS5)──▶ artex-rec-<id>:1080 ──chained SOCKS──▶ egress:1080 ──▶ target
+                               (relay + audit, bodies not recorded in v1)
 ```
 
 Hard rules (from #946):
@@ -38,6 +40,10 @@ Hard rules (from #946):
 - **Policy decides last.** The egress proxy remains the enforcement point. The recorded
   view is pre-policy reality; `egress.jsonl` stays the post-policy audit.
 - **Fail closed.** If the recorder dies, the worker's proxy dial dies with it.
+- **Record or deny.** The egress proxy serves only addresses listed in its
+  allowlist file (`ARTEX_ALLOW_CLIENTS_FILE`, both HTTP and SOCKS5 listeners);
+  the runner writes the recorder's address before the worker starts. A client
+  inside the task that dials egress directly is refused, not silently unrecorded.
 
 ## Components
 
@@ -59,6 +65,8 @@ Container details: recorder runs as `10001:10001`, read-only rootfs, `CapDrop AL
 | `ARTEX_SANDBOX_RECORDER_ENABLED=1` | panel + runner (both read `.env`) | Master switch. Empty/0 = pre-#946 topology exactly |
 | `ARTEX_RECORDER_IMAGE` | runner | Image name, default `artex-recorder:local` (compose build-only service) |
 | `ARTEX_TASK_DNS` | runner | Target resolvers for the **egress proxy**; required on gVisor hosts (see below) |
+| `ARTEX_ALLOW_CLIENTS_FILE` | runner → egress proxy | Record-or-deny allowlist (the runner writes the recorder's address to this file) |
+| `ARTEX_RECORDER_SOCKS_LISTEN` / `ARTEX_RECORDER_SOCKS_UPSTREAM` | runner → recorder | SOCKS5 relay listener and its egress SOCKS5 upstream |
 
 Build: `docker compose --profile build-only build artex-recorder` (in addition to
 `artex-worker` and `artex-egress-proxy`).
@@ -68,7 +76,9 @@ Build: `docker compose --profile build-only build artex-recorder` (in addition t
 ```
 egress-audit/<task>/egress.jsonl          # egress policy audit (unchanged)
 egress-audit/<task>/rec/recorder.jsonl    # recorder output: one JSON object per line
+egress-audit/<task>/rec/socks.jsonl       # SOCKS5 relay audit (connect target, allow/deny; no bodies)
 egress-audit/<task>/rec/.ingest-offset    # panel ingest checkpoint (bytes)
+egress-audit/<task>/allow-clients         # record-or-deny allowlist read by the egress proxy
 egress-audit/<task>/rec-ca/               # recorder MITM CA (key + cert); NEVER worker-mounted
 tasks/<task>/.artex/rec-ca.pem            # certificate only, copied into /workspace; worker CA env points here
 ```
@@ -99,11 +109,13 @@ Recorder JSON line schema (consumed by `traffic.ExternalExchange`):
 
 - SOCKS5 / UDP / raw-TCP legs are not recorded (`ALL_PROXY` keeps pointing at egress).
 - Bodies over 256 KiB are truncated.
-- Recording is default-on but **not tamper-evident**: a deliberately misconfigured
-  client inside the task can dial the egress proxy directly and escape the recorder.
-  A future knob is "egress accepts only the recorder's source IP".
+- HTTP(S) is record-or-deny: with the sidecar on, the egress proxy serves only the
+  recorder's address, so a client that dials egress directly is refused. The SOCKS5
+  leg is relayed through the recorder and audited in `socks.jsonl`, but its bodies
+  are not recorded (as in the #946 proposal). UDP/raw-TCP remains out of scope.
 - The recorder's MITM CA key lives in the audit dir; containers are disjoint, but the
-  key is not hardware-isolated.
+  key is not hardware-isolated. A misconfigured client can still speak SOCKS5 through
+  the recorder (audited, unrecorded) — the audit row names the target, not the intent.
 
 ## Host gotchas discovered on node-01 (gVisor)
 
@@ -141,5 +153,7 @@ Recorder JSON line schema (consumed by `traffic.ExternalExchange`):
 | Change ingest cadence / checkpointing | `server/recorder_ingest.go` |
 | More recorded protocols (SOCKS5/UDP) | `cmd/artex-recorder` (new listener) + runner env wiring |
 | Recorder container hardening | `sandbox/docker.go` `ensureRecorder` spec |
+| Record-or-deny allowlist | `sandbox/clientallow.go` + `sandbox/proxy.go`; runner writes it in `writeAllowClients` |
+| SOCKS5 relay | `cmd/artex-recorder/socks.go` |
 | Task filter UI | `web/src/app/(main)/function/traffic/` (reducer `taskFilterChanged`) |
 | Tests | `traffic/external_test.go` (attribution), `server/recorder_ingest_test.go` (tail + filter) |

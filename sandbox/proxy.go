@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/netip"
@@ -19,7 +20,10 @@ import (
 // EgressProxy serves both an HTTP/HTTPS CONNECT proxy and a SOCKS5 TCP proxy
 // backed by the same EgressPolicy (allowlist + DNS pinning + JSONL audit log).
 type EgressProxy struct {
-	Policy     *EgressPolicy
+	Policy *EgressPolicy
+	// Clients, when set, admits only the peer addresses it lists: the recorder
+	// sidecar enforces record-or-deny (#946). nil admits every client.
+	Clients    *ClientAllowList
 	httpServer *http.Server
 	httpLn     net.Listener
 	socksLn    net.Listener
@@ -37,6 +41,11 @@ func NewEgressProxy(policy *EgressPolicy) *EgressProxy {
 
 // ServeHTTP handles both HTTP CONNECT tunnels and plain HTTP proxy requests.
 func (p *EgressProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if p.Clients != nil && !p.Clients.Allow(r.RemoteAddr) {
+		log.Printf("[egress-proxy] refused HTTP client %s (record-or-deny)", r.RemoteAddr)
+		http.Error(w, "client not allowed: traffic must go through the task recorder", http.StatusForbidden)
+		return
+	}
 	if r.Method == http.MethodConnect {
 		p.handleConnect(w, r)
 		return
@@ -146,6 +155,11 @@ func (p *EgressProxy) ServeSOCKS5(ctx context.Context, ln net.Listener) error {
 				return nil
 			}
 			return err
+		}
+		if p.Clients != nil && !p.Clients.Allow(conn.RemoteAddr().String()) {
+			log.Printf("[egress-proxy] refused SOCKS5 client %s (record-or-deny)", conn.RemoteAddr())
+			_ = conn.Close()
+			continue
 		}
 		go p.handleSOCKS5Conn(ctx, conn)
 	}

@@ -138,6 +138,20 @@ func main() {
 	}
 	p.AddAddon(&sink{BaseAddon: &mproxy.BaseAddon{}, taskID: taskID, out: out})
 	log.Printf("[recorder] task=%s listen=%s upstream=%s out=%s", taskID, listen, upstream, outPath)
+
+	// The worker's SOCKS5 leg (ALL_PROXY) is relayed here and audited, so the
+	// egress proxy can serve the recorder alone (record-or-deny, #946).
+	if socksListen := strings.TrimSpace(os.Getenv("ARTEX_RECORDER_SOCKS_LISTEN")); socksListen != "" {
+		if socksUpstream := strings.TrimSpace(os.Getenv("ARTEX_RECORDER_SOCKS_UPSTREAM")); socksUpstream != "" {
+			socksOut := envOr("ARTEX_RECORDER_SOCKS_OUT", filepath.Join(filepath.Dir(outPath), "socks.jsonl"))
+			go func() {
+				if err := serveRecorderSocks(socksListen, socksUpstream, socksOut, taskID); err != nil {
+					log.Printf("[recorder] socks5 listener stopped: %v", err)
+				}
+			}()
+		}
+	}
+
 	if err := p.Start(); err != nil {
 		log.Fatalf("[recorder] serve: %v", err)
 	}

@@ -51,6 +51,13 @@ func main() {
 		policy.Never = append(policy.Never, pfx.Masked())
 	}
 	proxy := sandbox.NewEgressProxy(policy)
+	// Record-or-deny (#946): with the recorder sidecar on, the runner writes
+	// the recorder's address here and the proxy serves it alone, so a client
+	// that skips the recorder is refused instead of silently unrecorded.
+	if allowPath := strings.TrimSpace(os.Getenv("ARTEX_ALLOW_CLIENTS_FILE")); allowPath != "" {
+		proxy.Clients = sandbox.NewClientAllowList(allowPath)
+		log.Printf("[egress-proxy] record-or-deny: only clients listed in %s are served", allowPath)
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

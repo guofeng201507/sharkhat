@@ -755,18 +755,25 @@ func (b *DockerBackend) ensureTaskState(ctx context.Context, tc *taskContainers,
 		if err != nil {
 			return nil, err
 		}
+		proxyEnv := []string{
+			"ARTEX_TASK_ID=" + taskID,
+			"ARTEX_SCOPE_DOMAINS=" + strings.Join(scopeDomains, ","),
+			"ARTEX_SCOPE_CIDRS=" + strings.Join(scopeCIDRs, ","),
+			fmt.Sprintf("ARTEX_PROXY_PORT=%d", DefaultProxyPort),
+			fmt.Sprintf("ARTEX_SOCKS_PORT=%d", DefaultSocksPort),
+			"ARTEX_EGRESS_LOG_PATH=/audit/egress.jsonl",
+			"ARTEX_NEVER_CIDRS=" + never,
+		}
+		if b.cfg.RecorderEnabled {
+			// Record-or-deny (#946): the proxy serves only the addresses listed
+			// in this file — the runner writes the recorder's before the worker
+			// starts — so skipping the recorder is refused, not unrecorded.
+			proxyEnv = append(proxyEnv, "ARTEX_ALLOW_CLIENTS_FILE=/audit/allow-clients")
+		}
 		proxySpec := map[string]any{
 			"Image": b.cfg.ProxyImage,
 			"User":  fmt.Sprintf("%d:%d", WorkerUID, WorkerGID),
-			"Env": []string{
-				"ARTEX_TASK_ID=" + taskID,
-				"ARTEX_SCOPE_DOMAINS=" + strings.Join(scopeDomains, ","),
-				"ARTEX_SCOPE_CIDRS=" + strings.Join(scopeCIDRs, ","),
-				fmt.Sprintf("ARTEX_PROXY_PORT=%d", DefaultProxyPort),
-				fmt.Sprintf("ARTEX_SOCKS_PORT=%d", DefaultSocksPort),
-				"ARTEX_EGRESS_LOG_PATH=/audit/egress.jsonl",
-				"ARTEX_NEVER_CIDRS=" + never,
-			},
+			"Env":   proxyEnv,
 			"Labels": map[string]string{
 				LabelTask:      taskID,
 				LabelComponent: ComponentProxy,
@@ -855,6 +862,10 @@ func (b *DockerBackend) ensureTaskState(ctx context.Context, tc *taskContainers,
 				return nil, fmt.Errorf("recorder is enabled but its address is unknown for task %s", taskID)
 			}
 			httpProxyURL = fmt.Sprintf("http://%s:%d", tc.recorderIP, DefaultRecorderPort)
+			// The SOCKS5 leg is relayed by the recorder too: the egress proxy
+			// serves the recorder alone (record-or-deny), and each tunnel is
+			// audited before it is chained to the egress SOCKS5 listener.
+			socksURL = fmt.Sprintf("socks5h://%s:%d", tc.recorderIP, DefaultSocksPort)
 		}
 		workerEnv := []string{
 			"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
@@ -954,6 +965,9 @@ func (b *DockerBackend) ensureRecorder(ctx context.Context, tc *taskContainers) 
 		ip, ipErr := b.containerIPOn(ctx, tc.recorderID, tc.netName)
 		if ipErr == nil {
 			tc.recorderIP = ip
+			if err := b.writeAllowClients(taskID, ip); err != nil {
+				return err
+			}
 			return b.copyRecorderCA(taskID)
 		}
 	}
@@ -982,6 +996,8 @@ func (b *DockerBackend) ensureRecorder(ctx context.Context, tc *taskContainers) 
 			"ARTEX_TASK_ID=" + taskID,
 			fmt.Sprintf("ARTEX_RECORDER_LISTEN=:%d", DefaultRecorderPort),
 			"ARTEX_RECORDER_UPSTREAM=" + upstream,
+			fmt.Sprintf("ARTEX_RECORDER_SOCKS_LISTEN=:%d", DefaultSocksPort),
+			fmt.Sprintf("ARTEX_RECORDER_SOCKS_UPSTREAM=%s:%d", proxyIP, DefaultSocksPort),
 			"ARTEX_RECORDER_CA_DIR=/ca",
 			"ARTEX_RECORDER_OUT=/out/recorder.jsonl",
 		},
@@ -1015,8 +1031,22 @@ func (b *DockerBackend) ensureRecorder(ctx context.Context, tc *taskContainers) 
 	tc.recorderID = rid
 	if ip, ipErr := b.containerIPOn(ctx, rid, tc.netName); ipErr == nil {
 		tc.recorderIP = ip
+		if err := b.writeAllowClients(taskID, ip); err != nil {
+			return err
+		}
 	}
 	return b.copyRecorderCA(taskID)
+}
+
+// writeAllowClients publishes the recorder's address to the egress proxy's
+// record-or-deny allowlist (ARTEX_ALLOW_CLIENTS_FILE). It runs before the
+// worker is created, so no client is refused during normal operation.
+func (b *DockerBackend) writeAllowClients(taskID, ip string) error {
+	path := filepath.Join(b.localAuditDir(taskID), "allow-clients")
+	if err := os.WriteFile(path, []byte(ip+"\n"), 0o644); err != nil {
+		return fmt.Errorf("write egress allowlist: %w", err)
+	}
+	return nil
 }
 
 // containerIPOn returns a container's address on one network.
