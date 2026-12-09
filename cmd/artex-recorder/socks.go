@@ -196,10 +196,25 @@ func handleSocksConn(c net.Conn, upstream string, audit *socksAudit, taskID stri
 	_ = c.SetDeadline(time.Time{})
 	_ = up.SetDeadline(time.Time{})
 
+	// Half-close both directions like a TCP relay should: without CloseWrite
+	// each side waits for the other's EOF, the egress proxy never finishes its
+	// relay, and its socks5 audit row never lands (#946 chain stall).
 	var wg sync.WaitGroup
 	wg.Add(2)
-	go func() { defer wg.Done(); _, _ = io.Copy(up, br) }()
-	go func() { defer wg.Done(); _, _ = io.Copy(c, up) }()
+	go func() {
+		defer wg.Done()
+		_, _ = io.Copy(up, br)
+		if tc, ok := up.(*net.TCPConn); ok {
+			_ = tc.CloseWrite()
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		_, _ = io.Copy(c, up)
+		if tc, ok := c.(*net.TCPConn); ok {
+			_ = tc.CloseWrite()
+		}
+	}()
 	wg.Wait()
 }
 
