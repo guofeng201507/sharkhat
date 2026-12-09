@@ -89,6 +89,18 @@ so a client that skips the recorder is refused, not silently unrecorded. Exchang
 carry `task_id`, so `GET /api/traffic` and the Traffic page filter by task. Design,
 limits and host gotchas: [traffic-recorder-sidecar.md](traffic-recorder-sidecar.md).
 
+### Traffic retention (fork addition)
+
+Recorded exchanges can outgrow the disk; bound finding evidence cannot. The
+`traffic_retention_days` setting (System → Settings, `0` = keep forever, the default)
+drives an hourly server-side sweep and an on-demand
+`POST /api/traffic/retention/run` ("Prune now"). The sweep calls
+`traffic.DeleteOlderThan(cutoff)` (`server/traffic_retention.go`), which reuses the
+staged host-tree deletion, blob GC and incremental index reclamation of the manual
+deletes. Evidence snapshots live in the evidence store and are untouched, so findings
+keep their receipts after the raw capture is gone. The Findings "Link traffic" picker
+can filter by task, matching the Traffic page.
+
 ## 4. Execution control
 
 - **Per-task context:** pause/cancel/kill attach a named cause via

@@ -2861,5 +2861,16 @@
   "decisions from egress.jsonl": "egress.jsonl içindeki kararlar",
   "The per-task audit file is not being written yet.": "Görev denetim dosyası henüz yazılmıyor.",
   "No decisions recorded yet.": "Henüz karar kaydedilmedi.",
-  "Older entries are not shown.": "Daha eski kayıtlar gösterilmiyor."
+  "Older entries are not shown.": "Daha eski kayıtlar gösterilmiyor.",
+  "Traffic retention": "Trafik saklama",
+  "Delete recorded HTTP traffic older than the retention window to bound disk growth. Findings keep their bound evidence copies. 0 keeps traffic forever.": "Disk büyümesini sınırlamak için saklama penceresinden eski kaydedilmiş HTTP trafiğini siler. Bulgular bağlı kanıt kopyalarını korur. 0 trafiği sonsuza kadar saklar.",
+  "Retention (days)": "Saklama (gün)",
+  "Prune now": "Şimdi temizle",
+  "Prune now uses the saved retention window.": "Şimdi temizle, kaydedilmiş saklama penceresini kullanır.",
+  "Retention must be a whole number of days (0 keeps traffic forever)": "Saklama, tam gün sayısı olmalıdır (0 trafiği sonsuza kadar saklar)",
+  "Traffic retention disabled; recorded traffic is kept forever": "Trafik saklama kapalı; kaydedilen trafik sonsuza kadar saklanır",
+  "Traffic older than {days} days will be deleted": "{days} günden eski trafik silinecek",
+  "Deleted {count} traffic records older than the retention window": "Saklama penceresinden eski {count} trafik kaydı silindi",
+  "Prune failed: {error}": "Temizleme başarısız: {error}",
+  "Pruning…": "Temizleniyor…"
 }

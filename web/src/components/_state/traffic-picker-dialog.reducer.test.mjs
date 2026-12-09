@@ -16,6 +16,18 @@ test("a filter edit returns to the first page; selections survive paging", () =>
   assert.equal(reduce([{ type: "filtersChanged", patch: { host: "x" } }], s).pagination.page, first);
 });
 
+test("the task filter defaults to all and a change returns to the first page", () => {
+  assert.equal(createTrafficPickerState().filters.taskId, "all");
+  const s = reduce([
+    { type: "pagination/pageChanged", page: 2 },
+    { type: "selectionChanged", ids: ["a"], checked: true },
+    { type: "filtersChanged", patch: { taskId: "12" } },
+  ]);
+  assert.equal(s.filters.taskId, "12");
+  assert.equal(s.pagination.page, 0);
+  assert.deepEqual([...s.selected], ["a"]);
+});
+
 test("starting a load clears the previous error", () => {
   const failed = reduce([{ type: "loadFailed", error: "offline" }]);
   assert.equal(reduce([{ type: "list/loadStarted" }], failed).error, "");

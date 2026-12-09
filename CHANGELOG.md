@@ -52,6 +52,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- **Traffic retention and a task filter in the evidence picker.** Recorded exchanges can now be pruned by age: the `traffic_retention_days` setting (System → Settings, `0` = keep forever, the default) drives an hourly sweep and an on-demand **Prune now** action (`POST /api/traffic/retention/run`). Deletion uses the same staged host-tree removal, blob GC and index reclamation as the manual deletes (`traffic.DeleteOlderThan`), and bound finding evidence is untouched because snapshots live in the evidence store. The Findings **Link traffic** picker gains a Task filter, matching the Traffic page (`GET /api/traffic?task_id=`).
+
 - **Recording of sandboxed worker traffic via a per-task recorder sidecar (#946).** `ARTEX_SANDBOX_RECORDER_ENABLED=1` starts `artex-rec-<id>` between the worker and the egress proxy: worker HTTP(S) is MITM-recorded and ingested into the Traffic store, the SOCKS5 leg is relayed and audited, and exchanges carry `task_id`, so `GET /api/traffic?task_id=` and the Traffic page's Task filter (also honored by HAR export) narrow the list to one task. The recorder's only upstream is the task's egress proxy (record, never route), its CA certificate alone is copied into the worker workspace, and the switch is off by default. Design, limits and host notes: `docs/traffic-recorder-sidecar.md`.
 
 

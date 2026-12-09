@@ -2861,5 +2861,16 @@
   "decisions from egress.jsonl": "quyết định từ egress.jsonl",
   "The per-task audit file is not being written yet.": "Tệp kiểm toán của nhiệm vụ chưa được ghi.",
   "No decisions recorded yet.": "Chưa ghi nhận quyết định nào.",
-  "Older entries are not shown.": "Các mục cũ hơn không được hiển thị."
+  "Older entries are not shown.": "Các mục cũ hơn không được hiển thị.",
+  "Traffic retention": "Lưu giữ lưu lượng",
+  "Delete recorded HTTP traffic older than the retention window to bound disk growth. Findings keep their bound evidence copies. 0 keeps traffic forever.": "Xóa lưu lượng HTTP đã ghi cũ hơn cửa sổ lưu giữ để giới hạn tăng dung lượng đĩa. Các phát hiện giữ bản sao bằng chứng đã liên kết. 0 giữ lưu lượng mãi mãi.",
+  "Retention (days)": "Lưu giữ (ngày)",
+  "Prune now": "Dọn ngay",
+  "Prune now uses the saved retention window.": "Dọn ngay dùng cửa sổ lưu giữ đã lưu.",
+  "Retention must be a whole number of days (0 keeps traffic forever)": "Thời gian lưu giữ phải là số ngày nguyên (0 giữ lưu lượng mãi mãi)",
+  "Traffic retention disabled; recorded traffic is kept forever": "Đã tắt lưu giữ lưu lượng; lưu lượng đã ghi được giữ mãi mãi",
+  "Traffic older than {days} days will be deleted": "Lưu lượng cũ hơn {days} ngày sẽ bị xóa",
+  "Deleted {count} traffic records older than the retention window": "Đã xóa {count} bản ghi lưu lượng cũ hơn cửa sổ lưu giữ",
+  "Prune failed: {error}": "Dọn thất bại: {error}",
+  "Pruning…": "Đang dọn…"
 }

@@ -47,16 +47,39 @@ export function TrafficPickerDialog({
 }) {
   const [state, dispatch] = React.useReducer(trafficPickerReducer, undefined, createTrafficPickerState);
   const { filters, selected, preview, saving: busy, error } = state;
-  const { host, method, query } = filters;
+  const { host, method, query, taskId } = filters;
   const { page } = state.pagination;
   const { items: rows, total, loading } = state.list;
   const alreadyBound = new Set(bound.map((b) => b.snapshot.source_traffic_id));
+  // Same option source as the Traffic page's task filter.
+  const [taskOptions, setTaskOptions] = React.useState<{ id: string; label: string }[]>([]);
+  React.useEffect(() => {
+    let active = true;
+    api
+      .tasks()
+      .then((r) => {
+        if (active) {
+          setTaskOptions(
+            r.tasks.map((task) => ({
+              id: task.id,
+              label: task.name?.trim() || task.description.slice(0, 40),
+            })),
+          );
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
   React.useEffect(() => {
     let active = true;
     dispatch({ type: "list/loadStarted" });
     const timer = setTimeout(() => {
       api
-        .traffic(page, PAGE_SIZE, host, method === "all" ? "" : method, query)
+        .traffic(page, PAGE_SIZE, host, method === "all" ? "" : method, query, {
+          taskId: taskId === "all" ? undefined : taskId,
+        })
         .then((d) => {
           if (active) dispatch({ type: "list/loaded", items: d.exchanges ?? [], total: d.total ?? 0 });
         })
@@ -71,7 +94,7 @@ export function TrafficPickerDialog({
       active = false;
       clearTimeout(timer);
     };
-  }, [page, host, method, query]);
+  }, [page, host, method, query, taskId]);
 
   const selectable = rows.filter((e) => !alreadyBound.has(e.id));
   async function save() {
@@ -131,6 +154,24 @@ export function TrafficPickerDialog({
                     {METHODS.map((m) => (
                       <SelectItem key={m} value={m}>
                         {m}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="evidence-task">{t("Task")}</FieldLabel>
+              <Select value={taskId} onValueChange={(v) => dispatch({ type: "filtersChanged", patch: { taskId: v } })}>
+                <SelectTrigger id="evidence-task">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectItem value="all">{t("All tasks")}</SelectItem>
+                    {taskOptions.map((task) => (
+                      <SelectItem key={task.id} value={task.id}>
+                        #{task.id} {task.label}
                       </SelectItem>
                     ))}
                   </SelectGroup>

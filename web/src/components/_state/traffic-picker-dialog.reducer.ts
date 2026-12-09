@@ -18,6 +18,8 @@ export type TrafficPickerFilters = {
   /** "all" or an HTTP method. */
   method: string;
   query: string;
+  /** "all" or a task ID. */
+  taskId: string;
 };
 
 export type TrafficPickerState = {
@@ -45,7 +47,7 @@ export type TrafficPickerAction =
 /** Built per mount so every dialog gets its own selection Set. */
 export function createTrafficPickerState(): TrafficPickerState {
   return {
-    filters: { host: "", method: "all", query: "" },
+    filters: { host: "", method: "all", query: "", taskId: "all" },
     pagination: createPagination(PAGE_SIZE),
     list: { ...createList<TrafficExchange>(), loading: true },
     selected: new Set(),
