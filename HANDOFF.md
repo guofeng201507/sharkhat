@@ -46,8 +46,10 @@ Do not mass-rename these.
   #1 ("Content-Security-Policy response header absent on sharkv2.com") carries two
   traffic bindings.
 - node-01 machine-local override `~/artex/docker-compose.node01.yml` (untracked, also in
-  `.git/info/exclude`) pins `runtime: runc` for `artex` + `artex-runner` — see gVisor
-  gotcha below. Do not put it in git.
+  `.git/info/exclude`) pins `runtime: runc` for `artex` + `artex-runner` and passes
+  `ARTEX_RUNNER_DOCKER_RUNTIME=${ARTEX_RUNNER_DOCKER_RUNTIME:-}`; `.env` sets it to
+  `runc` so task containers also run runc (the capture chain needs Docker DNS). Do not
+  put these in git.
 
 ## What this fork adds now
 
@@ -82,11 +84,16 @@ recorded. Evidence snapshots are copied into the evidence store when bound to a 
 ## node-01 host gotchas (bite every session)
 
 1. **Docker default runtime is gVisor (`runsc`)**. Anything that mounts `docker.sock`
-   (panel, runner) must run under `runc` — hence `docker-compose.node01.yml`. Worker and
-   egress-proxy containers stay on the default (gVisor) runtime.
-2. **Docker embedded DNS (127.0.0.11) never answers under gVisor.** Target name
-   resolution happens only in the egress proxy, via the bind-mounted `resolv.conf`
-   written from `ARTEX_TASK_DNS`.
+   (panel, runner) must run under `runc` — hence `docker-compose.node01.yml`. Task
+   containers (worker, egress proxy) now also run under `runc`
+   (`ARTEX_RUNNER_DOCKER_RUNTIME=runc`) because the upstream capture chain addresses
+   hops by container name and gVisor's embedded DNS cannot resolve them. The tradeoff is
+   documented here: workers no longer get the gVisor kernel boundary on node-01; the
+   other sandbox controls (capabilities, read-only rootfs, resources, egress policy)
+   still apply.
+2. **Docker embedded DNS (127.0.0.11) never answers under gVisor.** Under runc it does;
+   the gVisor resolver-file workaround is selected from the containers' actual runtime
+   (override or daemon default), not the daemon default alone.
 3. **Tailnet firewall**: node-01 enforces "only the admin Mac reaches :8787" with
    `iptables -t raw` (tailscale0, non-Mac source DROP) installed by
    `artex-tailnet-guard.service` (`/etc/systemd/system/`). Mac Tailscale IP is
@@ -131,8 +138,8 @@ Verification recipe (repeatable, ~2 min + LLM time):
 
 ## Open items / next steps
 
-- Capture-chain task attribution is implemented (marker field + recording sink); verify
-  it on a real worker task after deployment.
+- Capture-chain task attribution is implemented and verified on node-01 (task #17:
+  Traffic row `example.com` with `task_id=17`); the Traffic task filter matches.
 - Upstream sync: merge `BaaRai/ARTEX` main regularly; expect conflicts when a fork change
   touches `sandbox/docker.go`, `sandbox/proxy.go`, `sandbox/types.go`,
   `agent/sandbox.go`, `server/customtool.go` or `traffic/capture.go`.
