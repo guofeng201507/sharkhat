@@ -14,6 +14,9 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/google/uuid"
+	mproxy "github.com/lqqyt2423/go-mitmproxy/proxy"
+
 	"github.com/Autumn-27/artex/sandbox"
 )
 
@@ -278,4 +281,21 @@ func TestCaptureMarkerAttributesTask(t *testing.T) {
 		err := tr.DB().QueryRow(`SELECT task_id FROM exchanges WHERE host='plain.example'`).Scan(&id)
 		return err == nil && id == "42"
 	})
+}
+
+// The task id is captured when the request starts; a client disconnect before
+// the response is recorded must not drop the attribution.
+func TestTaskIDSurvivesConnClose(t *testing.T) {
+	tr, _ := openTraffic(t)
+	cc := &mproxy.ClientConn{Id: uuid.New()}
+	tr.routes.Store(cc.Id, &upstreamRoute{taskID: "42"})
+	f := &mproxy.Flow{Id: uuid.New(), ConnContext: &mproxy.ConnContext{ClientConn: cc}}
+	tr.rememberFlowTask(f)
+	tr.connClosed(cc)
+	if got := tr.takeFlowTaskID(f); got != "42" {
+		t.Fatalf("task id after disconnect = %q, want 42", got)
+	}
+	if got := tr.takeFlowTaskID(f); got != "" {
+		t.Fatalf("second take = %q, want empty", got)
+	}
 }
