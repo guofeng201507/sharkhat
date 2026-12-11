@@ -901,6 +901,17 @@ func (b *DockerBackend) usesGVisorRuntime(ctx context.Context) bool {
 	return gvisor
 }
 
+// taskContainersUseGVisor reports whether the containers this backend creates
+// run under gVisor: the explicit Runtime override decides when set, otherwise
+// the daemon default. With a standard runtime override Docker's embedded DNS
+// answers, so the direct resolv.conf mount must not override it.
+func (b *DockerBackend) taskContainersUseGVisor(ctx context.Context) bool {
+	if b.cfg.Runtime != "" {
+		return isGVisorRuntime(b.cfg.Runtime, "")
+	}
+	return b.usesGVisorRuntime(ctx)
+}
+
 // writeTaskResolverFile writes the resolver file of the egress proxies. The
 // file is the same for every task (ARTEX_TASK_DNS), and it is kept out of the
 // tasks' audit directories: a task's proxy has its audit directory mounted
@@ -1229,7 +1240,7 @@ func (b *DockerBackend) ensureTaskStateCapture(ctx context.Context, tc *taskCont
 			// which must stay active so capture-net container names (artex:8788)
 			// resolve. Only under gVisor (runsc) does 127.0.0.11 fail to answer,
 			// so only gVisor gets the direct /etc/resolv.conf bind mount.
-			if b.usesGVisorRuntime(ctx) {
+			if b.taskContainersUseGVisor(ctx) {
 				if err := b.writeTaskResolverFile(); err != nil {
 					return nil, fmt.Errorf("write task resolver file: %w", err)
 				}
