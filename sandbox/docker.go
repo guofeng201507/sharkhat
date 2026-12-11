@@ -57,6 +57,11 @@ type DockerConfig struct {
 	// are on it; a proxy joins it while it is chained and its subnet is on
 	// every proxy's never-list.
 	CaptureNet string
+	// Runtime is the container runtime for task containers (worker, egress
+	// proxy, MCP). Empty keeps the daemon's default. A host whose default is
+	// gVisor sets "runc" so Docker's embedded DNS answers and the capture
+	// chain can address hops by container name.
+	Runtime string
 }
 
 // captureRequest is the capture state one exec request asks for.
@@ -506,6 +511,11 @@ var (
 )
 
 func (b *DockerBackend) createContainer(ctx context.Context, name string, spec map[string]any) (string, error) {
+	if b.cfg.Runtime != "" {
+		if hc, ok := spec["HostConfig"].(map[string]any); ok {
+			hc["Runtime"] = b.cfg.Runtime
+		}
+	}
 	resp, err := b.dockerDo(ctx, http.MethodPost, "/containers/create?name="+url.QueryEscape(name), spec)
 	if err != nil {
 		return "", err
