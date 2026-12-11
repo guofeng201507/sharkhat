@@ -37,7 +37,7 @@ type EgressProxy struct {
 // CaptureChain chains an egress proxy to the traffic recording proxy. The
 // egress proxy checks each request against its policy and logs it as before,
 // then hands an allowed one to the recording proxy at Upstream, with the
-// Proxy-Authorization marker CaptureMarkerUser:DirectPort:Token. The recording
+// Proxy-Authorization marker CaptureMarkerUser:DirectPort:Token[:TaskID]. The recording
 // proxy opens the chain only for a marker with its token, on the first request
 // of a connection. It has no destination check: for a marked connection it
 // dials no target itself
@@ -49,6 +49,9 @@ type CaptureChain struct {
 	Upstream   string // host:port of the recording proxy on the capture network
 	DirectPort int    // port of this proxy's direct leg
 	Token      string // the recording proxy's capture token
+	// TaskID, when valid, rides in the marker as a fourth field and lets the
+	// recording proxy attribute the exchanges to this task.
+	TaskID string
 	// Dial opens the connection to Upstream; nil uses a net.Dialer.
 	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
 }
@@ -61,9 +64,15 @@ func (c *CaptureChain) dial(ctx context.Context, _, _ string) (net.Conn, error) 
 	return d.DialContext(ctx, "tcp", c.Upstream)
 }
 
-// markerPassword is the password of the capture marker.
+// markerPassword is the password of the capture marker:
+// <direct port>:<token>[:<task id>]. The task id is attribution only; the
+// token is what authenticates the chain.
 func (c *CaptureChain) markerPassword() string {
-	return strconv.Itoa(c.DirectPort) + ":" + c.Token
+	p := strconv.Itoa(c.DirectPort) + ":" + c.Token
+	if id := strings.TrimSpace(c.TaskID); isValidTaskID(id) {
+		p += ":" + id
+	}
+	return p
 }
 
 // proxyURL is the recording proxy with the marker as its userinfo, which

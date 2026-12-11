@@ -54,7 +54,7 @@ Do not mass-rename these.
 | Change | Notes |
 | --- | --- |
 | Rebrand to SharkHat | web UI, docs, prompts, login username; functional ids unchanged |
-| `task_id` on exchanges + API/UI filters | `GET /api/traffic?task_id=`, Traffic page Task filter, HAR export; the Findings "Link traffic" picker Task filter. Capture-chain attribution is still a follow-up |
+| `task_id` on exchanges + API/UI filters | `GET /api/traffic?task_id=`, Traffic page Task filter, HAR export; the Findings "Link traffic" picker Task filter. Capture-chain exchanges carry the task id from the marker |
 | Traffic retention | `traffic_retention_days`, hourly sweep, Prune now; evidence snapshots untouched |
 | README/license corrections | fork attribution and acceptable-use wording |
 
@@ -131,9 +131,8 @@ Verification recipe (repeatable, ~2 min + LLM time):
 
 ## Open items / next steps
 
-- **Task attribution for the capture chain**: the egress proxy knows the task; add the
-  task id to the capture marker / panel ingest so exchanges carry `task_id`, then the
-  Traffic and Findings picker Task filters cover worker rows again.
+- Capture-chain task attribution is implemented (marker field + recording sink); verify
+  it on a real worker task after deployment.
 - Upstream sync: merge `BaaRai/ARTEX` main regularly; expect conflicts when a fork change
   touches `sandbox/docker.go`, `sandbox/proxy.go`, `sandbox/types.go`,
   `agent/sandbox.go`, `server/customtool.go` or `traffic/capture.go`.
