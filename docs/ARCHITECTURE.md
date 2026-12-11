@@ -27,7 +27,6 @@ numbered migrations from `db/migrations/*.sql`, recording name + SHA-256 in
 | Package | Responsibility | Notes |
 | --- | --- | --- |
 | `cmd/artex` | Process entry point | Flags (`-addr`, `-data`, `-proxy`), startup config snapshot, signal handling, graceful drain |
-| `cmd/artex-recorder` | Per-task recorder sidecar | MITM + JSONL of sandboxed worker HTTP(S) (#946); see [traffic-recorder-sidecar.md](traffic-recorder-sidecar.md) |
 | `config` | Resolve config file + env | `Path`, `Load`, `PostgresDSN`, `SkillDir`, `KeyDir`, `Redact`. Env wins over file |
 | `db` | All persistence | `DB`, `Manager`-independent stores; AES-256-GCM secret columns in `secrets.go` |
 | `agent` | LLM roles and tools | `goals`, `planner`, `worker`, `mainagent`, `retester`; `ToolSet` in `tools.go`; tool catalog in `toolcatalog.go` |
@@ -39,7 +38,7 @@ numbered migrations from `db/migrations/*.sql`, recording name + SHA-256 in
 | `egress` | Noise governor | Per-host token bucket, jitter, concurrency caps, 429/503 backoff; default profile is strict passthrough |
 | `llmpool` / `llmrec` | Provider pool / recorder | Rotation, health, usage + raw wire capture |
 | `mcphttp` | MCP client | HTTP/SSE transport for configured MCP servers |
-| `notify` | Outbound notifications | Email, webhook, Telegram, Slack, Feishu, DingTalk, WeCom with masking and SSRF guards |
+| `notify` | Outbound notifications | Email, webhook, Telegram, Slack, Microsoft Teams, Feishu, DingTalk, WeCom with masking and SSRF guards |
 | `report` | Deliverables | Markdown, CSV and JSON rendering of findings |
 | `sidequestion` | Operator Q&A | Asks a human mid-run and suspends intent until answered |
 | `skills/` | Skill definitions | One `SKILL.md` per subdirectory, loaded from `SkillDir()` |
@@ -75,19 +74,17 @@ binary via `server/webui_embed.go` when built with `-tags embedui`.
 8. **Completion.** `prove_goal` marks a goal met; the last met goal completes the task.
    `goal_met` is deliberately unbound by default because it bypasses per-goal proof.
 
-### Sandboxed traffic recording (fork addition)
+### Sandboxed traffic recording
 
-Panel-side tools (WebFetch, http custom tools) reach the recording MITM through an
-exact-endpoint exemption in the sandbox dialer, so their calls are recorded under
-`ARTEX_SANDBOX=required` as well. Worker traffic is recorded by a per-task recorder
-sidecar (`artex-rec-<id>`, `ARTEX_SANDBOX_RECORDER_ENABLED=1`): HTTP(S) goes through
-the recorder's MITM (JSONL, settled into the traffic store by the panel), the SOCKS5
-leg is relayed and audited, and both then pass the egress proxy, which stays the last
-policy hop. With the sidecar on the egress proxy is **record-or-deny**: its HTTP and
-SOCKS5 listeners serve only the recorder's address (a runner-written allowlist file),
-so a client that skips the recorder is refused, not silently unrecorded. Exchanges
-carry `task_id`, so `GET /api/traffic` and the Traffic page filter by task. Design,
-limits and host gotchas: [traffic-recorder-sidecar.md](traffic-recorder-sidecar.md).
+With traffic capture on, the per-task egress proxy chains allowed worker HTTP(S) to the
+panel's recording proxy (`ARTEX_CAPTURE_UPSTREAM`, an internal `capture-net`, and a
+per-start capture token); every upstream connection is then re-checked and pinned by
+the same egress policy, and denials stay in `egress.jsonl`. Panel-side WebFetch and
+http custom tools reach the recording proxy as a registered proxy hop, with their
+target URL and redirects still policy-checked. Chain, token and limits:
+[SANDBOX.md](SANDBOX.md#traffic-capture-of-worker-commands). The fork keeps the
+`task_id` column, the Traffic task filter and the Findings picker task filter; tying
+capture-chain exchanges to a task is a follow-up.
 
 ### Traffic retention (fork addition)
 

@@ -52,7 +52,13 @@ export default function MCPPage() {
     load();
   }, [load]);
 
+  const draft = React.useRef<FormState | null>(null);
+  React.useEffect(() => {
+    if (open && !editing) draft.current = form;
+  }, [open, editing, form]);
+
   function setF(patch: Partial<FormState>) {
+    if (!editing) draft.current = { ...form, ...patch };
     dispatch({ type: "formFieldChanged", patch });
   }
 
@@ -73,6 +79,11 @@ export default function MCPPage() {
     return Object.entries(env ?? {})
       .map(([k, v]) => `${k}=${v}`)
       .join("\n");
+  }
+
+  function openAdd() {
+    dispatch({ type: "newServerOpened" });
+    if (draft.current) dispatch({ type: "formFieldChanged", patch: draft.current });
   }
 
   function openEdit(s: MCPServer) {
@@ -146,6 +157,7 @@ export default function MCPPage() {
         ...base,
       });
       toast.success(editing ? t("Saved") : t("MCP server added"));
+      if (!editing) draft.current = null;
       if (!editing) dispatch({ type: "editorChanged", patch: { open: false } });
       load();
     } catch (e) {
@@ -352,7 +364,7 @@ export default function MCPPage() {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <button
           type="button"
-          onClick={() => dispatch({ type: "newServerOpened" })}
+          onClick={openAdd}
           className="text-foreground/70 border-foreground/70 hover:bg-muted/60 hover:shadow-sm flex min-h-[116px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed transition"
         >
           <PlusIcon className="size-6" />
@@ -368,17 +380,25 @@ export default function MCPPage() {
             }}
             className="hover:border-primary/60 cursor-pointer gap-3 transition hover:shadow-sm"
           >
-            <CardHeader>
-              <div className="flex items-center gap-2">
+            <CardHeader className="gap-2">
+              <div className="flex min-w-0 items-center gap-2">
                 <ServerIcon className="text-muted-foreground size-4 shrink-0" />
                 <CardTitle className="truncate text-base">{s.name}</CardTitle>
+                <div className="ml-auto flex shrink-0 items-center gap-2" data-card-click-ignore>
+                  <Switch checked={s.enabled} onCheckedChange={() => toggleEnabled(s)} aria-label={t("Enable")} />
+                  <Button size="icon" variant="outline" aria-label={t("Delete")} onClick={() => removeServer(s)}>
+                    <Trash2Icon className="text-destructive" />
+                  </Button>
+                </div>
+              </div>
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <Badge variant="outline" className="uppercase" lang="en">
                   {s.transport}
                 </Badge>
                 {s.last_connect_ok === false ? (
                   <Badge
                     variant="destructive"
-                    className="max-w-55 truncate font-normal"
+                    className="max-w-full truncate font-normal"
                     title={s.last_connect_err ?? t("connect failed")}
                   >
                     {t("down: {error}", {
@@ -396,12 +416,6 @@ export default function MCPPage() {
                     {t("not connected yet")}
                   </Badge>
                 )}
-                <div className="ml-auto flex items-center gap-2" data-card-click-ignore>
-                  <Switch checked={s.enabled} onCheckedChange={() => toggleEnabled(s)} aria-label={t("Enable")} />
-                  <Button size="icon" variant="outline" aria-label={t("Delete")} onClick={() => removeServer(s)}>
-                    <Trash2Icon className="text-destructive" />
-                  </Button>
-                </div>
               </div>
             </CardHeader>
             <CardContent className="grid gap-3">

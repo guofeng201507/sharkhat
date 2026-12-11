@@ -52,6 +52,9 @@ type Planner struct {
 	// rendered system prompt. The server renders the text from outcome records.
 	lessonsBlock string
 
+	// egressDenials reports the hosts the sandbox egress proxy refused (nil = off).
+	egressDenials func(taskID int64) []EgressDeniedHost
+
 	// todos keeps ONE plan-scratchpad per task (keyed by exploration id) so the
 	// planner's multi-step plan survives across wake-ups — each Plan() is a fresh
 	// session, but the shared store lets it record a serial exploit chain once and
@@ -514,6 +517,8 @@ Task goal: {{.Goal}}
 
    - **Per-host mutation leases (stateful targets)**: before adding a mutating intent on a host with an active mutation lease (mutation_leases in graph_overview or via lease_status), either pick a read-only direction for that host, do not add a competing mutating intent while the holder progresses, or call kill_work on the holder if lease_status reports it stale.
 
+   - **Scoped negative facts (observation_scope / scope_warning)**: a negative fact (such as 403 Forbidden or "not injectable") only rules out the exact (host, path, method, actor) tuple in its observation_scope; if scope_warning flags unscoped_negative or untested_dimensions remains non-empty, treat untested identities, roles, or HTTP methods on that surface as still open.
+
    **Serial exploit chains: dispatch step by step, don't split into parallel.** Strongly dependent serial chains (①→②→③, each later step depending on the previous step's actual output): don't dispatch all at once in parallel (the downstream can't get prerequisites that don't exist yet and would only repeat/spin); record the whole chain as todos with TodoWrite (one item per step), dispatch only the step "whose prerequisites are met" this round (usually the first), and after it yields facts, dispatch the next step at the next wake (the prompt will carry the todo list), marking satisfied steps completed. Don't split "the same thing" into two ("confirm the trigger point" and "trigger the trigger point" are the same step); only [parallel, mutually independent] dimensions (e.g. enumerating several unrelated endpoints) use multiple parallel intents.
 
 5. **Submit**: use [one] add_intent batch call for the filtered new directions (the intents array, at most 4 highest-value ones; don't call it once per item):
@@ -642,6 +647,8 @@ func (p *Planner) planOnce(ctx context.Context, taskID int64, as *db.AssetStore,
 	// wrap-up round. Its agent-reported gap lines are framed with this message's env.
 	budgetRound := budgetRoundFrom(ctx)
 	situational += tsx.coverageLedgerBlock(tc.Final || budgetRound.WrapUp, env)
+	// Hosts the sandbox egress proxy refused, and which the operator approved since.
+	situational += p.egressDenialsBlock(taskID, env)
 	// The main run directory <workDir>/tasks/<taskID>/main; create it first.
 	taskDir := ensureRunDir(p.workDir, taskID, 0)
 	ctx = intercept.WithReviewContext(ctx, taskDir, intercept.ReviewBackground{})

@@ -1,9 +1,9 @@
 # HANDOFF — SharkHat (ARTEX fork) on node-01
 
-Read this first when taking over. It records what this fork added on top of upstream
+Read this first when taking over. It records what this fork changed on top of upstream
 ARTEX, where it runs, how it is configured, and how to verify changes end to end.
-Code-level architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Recording
-topology: [docs/traffic-recorder-sidecar.md](docs/traffic-recorder-sidecar.md).
+Code-level architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Worker capture:
+[docs/SANDBOX.md](docs/SANDBOX.md#traffic-capture-of-worker-commands).
 
 ## What this is
 
@@ -18,83 +18,73 @@ SharkHat is the rebranded continuation of [BaaRai/ARTEX](https://github.com/BaaR
 
 Rebrand rule: display brand is "SharkHat"; **functional identifiers stay ARTEX** — Go module
 path `github.com/Autumn-27/artex`, `ARTEX_*` env vars, image/binary names (`artex`,
-`artex-runner`, `artex-worker`, `artex-egress-proxy`, `artex-recorder`), the
-`X-ARTEX-Replay-Nonce` header. Do not mass-rename these.
+`artex-runner`, `artex-worker`, `artex-egress-proxy`), the `X-ARTEX-Replay-Nonce` header.
+Do not mass-rename these.
 
-## Current state (2026-12-09)
+## Current state (2026-12-12)
 
 - Console: `http://100.81.152.127:8787` (node-01 Tailscale IP; see firewall below),
-  Tailscale-only. Setup completed; admin username **SharkHat** (DB migrated from `ARTEX`).
+  Tailscale-only. Setup completed; admin username **SharkHat** (migration `0032`
+  renames the seeded break-glass row for fresh installs).
 - `.env` (node-01 `~/artex/.env`) effective switches:
   - `ARTEX_SANDBOX=required`
-  - `ARTEX_SANDBOX_RECORDER_ENABLED=1` (panel ingest + runner sidecar)
   - `ARTEX_TASK_DNS=223.5.5.5,119.29.29.29`
   - `ARTEX_BIND_ADDR=100.81.152.127`
   - `COMPOSE_FILE=docker-compose.yml:docker-compose.node01.yml`
+  - Do **not** set `ARTEX_SANDBOX_RECORDER_ENABLED` anymore: the fork's recorder sidecar
+    was retired; worker capture now uses upstream's capture chain.
+- Worker capture: **ON** through upstream's chain. The compose file sets
+  `ARTEX_CAPTURE_UPSTREAM=artex:8788` and the panel joins `capture-net`; the per-task
+  egress proxy chains allowed HTTP(S) to the panel recorder with a capture token.
 - Traffic capture: **ON** (System → Settings, `traffic_capture=true`).
 - Traffic retention: **OFF** (`traffic_retention_days=0`, keep forever). Set a day
   window in System → Settings to enable the hourly sweep; "Prune now" runs it on
   demand. Bound finding evidence is never deleted by retention.
 - LLM profile 1 `deepseek` (OpenAI-compatible, `https://api.deepseek.com/v1`,
   model `deepseek-flash`), active.
-- Tasks 1–14 are smoke tests (all paused/done). Task artifacts to know about:
-  - Custom tool `fetch_example` (http kind, worker-bound) — smoke helper.
-  - Finding #1: "Content-Security-Policy response header absent on sharkv2.com"; its
-    two traffic bindings (proof/verification) come from task 11's worker-recorded
-    exchanges — this is the end-to-end #946 evidence demo.
+- Tasks 1–14 are smoke tests (all paused/done). Custom tool `fetch_example`; Finding
+  #1 ("Content-Security-Policy response header absent on sharkv2.com") carries two
+  traffic bindings.
 - node-01 machine-local override `~/artex/docker-compose.node01.yml` (untracked, also in
   `.git/info/exclude`) pins `runtime: runc` for `artex` + `artex-runner` — see gVisor
   gotcha below. Do not put it in git.
 
-## What this fork added (all pushed; deploy = node-01 checkout)
+## What this fork adds now
 
-| Commit | Change |
+| Change | Notes |
 | --- | --- |
-| `4c97e26` | Rebrand to SharkHat (web UI, docs, prompts, login username); functional ids unchanged |
-| `70806b3c` | Sandbox dialer exempts the built-in recording proxy's exact `host:port` (loopback + CA) so **WebFetch works and is recorded** under `SANDBOX=required` (`agent/sandbox.go`, `agent/webfetch.go`) |
-| `1420f715` | Same exemption for **http custom tools** (`server/customtool.go`) |
-| `c9701055` | **#946 recorder sidecar v1**: `cmd/artex-recorder`, runner lifecycle, panel JSONL ingest, compose build-only service |
-| `b567f248` | Recorder hops addressed by **container IP** (gVisor DNS is dead, see below) |
-| `a2b7a632` | CA trust env vars reserved in sandbox exec requests (`sandbox/validate.go`) |
-| `5a1e74bd` | With `ARTEX_TASK_DNS`, bind a real `resolv.conf` into the egress proxy |
-| `26237165` | `exchanges.task_id` (in-place migration) + ingest attribution + `GET /api/traffic?task_id=` + Traffic page **Task** filter + HAR export filter |
-| `a6623cf3` | **record-or-deny**: egress HTTP+SOCKS5 serve only the recorder (allowlist file); recorder relays SOCKS5 with `socks.jsonl` audit |
-| `665e83c5` | SOCKS relay half-close fix (audit row must land) |
-| `1b79dd48` | Removed accidentally committed binary; `/artex-recorder` gitignored |
-| `46f205ba` | Traffic retention (`traffic_retention_days`, hourly sweep, Prune now) + Task filter in the Findings "Link traffic" picker |
+| Rebrand to SharkHat | web UI, docs, prompts, login username; functional ids unchanged |
+| `task_id` on exchanges + API/UI filters | `GET /api/traffic?task_id=`, Traffic page Task filter, HAR export; the Findings "Link traffic" picker Task filter. Capture-chain attribution is still a follow-up |
+| Traffic retention | `traffic_retention_days`, hourly sweep, Prune now; evidence snapshots untouched |
+| README/license corrections | fork attribution and acceptable-use wording |
+
+Migrated to upstream (merged 2026-12-11, upstream main `6581f804`): panel-side WebFetch and
+http tools reach the recording proxy as a registered proxy hop; worker traffic is captured
+through the egress proxy's chain (#1241, #1269/#1289). The fork's **recorder sidecar,
+record-or-deny and SOCKS relay were retired** — do not bring them back without a new
+decision; they are superseded by the capture chain.
 
 ## Architecture in one screen
 
-Two egress chains per task (both forced through the recorder; egress is last-hop policy):
-
 ```
-worker ─ HTTP(S)_PROXY ─▶ artex-rec-<id>:3128 (MITM, per-task CA, recorder.jsonl)
-        ─▶ artex-egress-<id>:3128 (scope + DNS pin + egress.jsonl) ─▶ target
+worker ─ HTTP(S)_PROXY ─▶ artex-egress-<id>:3128 (policy: scope, deny, never-list; egress.jsonl)
+        ─ capture chain (marker + token) ─▶ panel recorder :8788 (records request/response)
+        ─ back through the egress direct leg :3129 (checks, pins, dials; capture-* audit) ─▶ target
 
-worker ─ ALL_PROXY(socks5h) ─▶ artex-rec-<id>:1080 (relay + socks.jsonl, no bodies)
-        ─▶ artex-egress-<id>:1080 (scope + DNS pin + egress.jsonl) ─▶ target
+panel tools (WebFetch, http custom tools) ─▶ registered recording-proxy hop (URL + redirects checked)
 ```
 
-- Panel ingests `data/egress-audit/<id>/rec/recorder.jsonl` every 5 s (offset persisted in
-  `.ingest-offset` beside the file) into the traffic store with `task_id`.
-- Record-or-deny: egress reads `data/egress-audit/<id>/allow-clients` (runner writes the
-  recorder IP before the worker starts); missing/empty file denies everyone. Direct
-  dials from the worker get HTTP 403 / SOCKS reset.
-- CA: recorder keeps key+cert in `data/egress-audit/<id>/rec-ca/` (never mounted into the
-  worker); only `mitmproxy-ca-cert.pem` is copied to `data/tasks/<id>/.artex/rec-ca.pem`
-  (worker env `SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `REQUESTS_CA_BUNDLE`, `GIT_SSL_CAINFO`,
-  `NODE_EXTRA_CA_CERTS`).
-- Content limits: bodies capped at 256 KiB per side; SOCKS5/UDP/raw-TCP bodies are **not**
-  recorded (v1 boundary of #946). Findings can only bind HTTP evidence.
+Every recorded worker connection is still opened by the task's egress proxy under its
+policy; the recorder never dials a target itself. Panel-side tools use the same recording
+proxy as a proxy hop, with their target and redirects policy-checked. SOCKS5 is not
+recorded. Evidence snapshots are copied into the evidence store when bound to a finding.
 
 ## node-01 host gotchas (bite every session)
 
 1. **Docker default runtime is gVisor (`runsc`)**. Anything that mounts `docker.sock`
-   (panel, runner) must run under `runc` — hence `docker-compose.node01.yml`. Worker,
-   egress, recorder containers stay on the default (gVisor) runtime and work; the
-   recorder binary is pure Go userspace, verified.
-2. **Docker embedded DNS (127.0.0.11) never answers under gVisor.** Hops that need a name
-   are addressed by container IP (runner reads them from the Docker API). Target name
+   (panel, runner) must run under `runc` — hence `docker-compose.node01.yml`. Worker and
+   egress-proxy containers stay on the default (gVisor) runtime.
+2. **Docker embedded DNS (127.0.0.11) never answers under gVisor.** Target name
    resolution happens only in the egress proxy, via the bind-mounted `resolv.conf`
    written from `ARTEX_TASK_DNS`.
 3. **Tailnet firewall**: node-01 enforces "only the admin Mac reaches :8787" with
@@ -110,61 +100,51 @@ worker ─ ALL_PROXY(socks5h) ─▶ artex-rec-<id>:1080 (relay + socks.jsonl, n
 ```bash
 # on node-01 (~/artex)
 git pull --ff-only
-docker compose build artex artex-runner            # panel + runner
-docker compose --profile build-only build artex-worker artex-egress-proxy artex-recorder
+docker compose build artex artex-runner
+docker compose --profile build-only build artex-worker artex-egress-proxy
 docker compose up -d
-docker compose logs artex | grep -E "recorder|listening"
-docker compose logs artex-runner | grep backend       # recorder=true expected
+docker compose logs artex | grep -E "capture|listening"
 ```
 
 Panel build includes the Next.js web. The node-01 override is auto-loaded through
-`COMPOSE_FILE` in `.env` (no `-f` flags needed).
+`COMPOSE_FILE` in `.env` (no `-f` flags needed). No `artex-recorder` image or env var.
 
 Verification recipe (repeatable, ~2 min + LLM time):
 
-1. Create a task via UI/API with goal forcing `curl -sS https://example.com` (Bash tool),
-   scope `root_domain example.com`, `seed_first_intent: true`.
-2. Expect in the task: Bash result contains `Example Domain`.
-3. Host checks: `data/egress-audit/<id>/rec/recorder.jsonl` has a line with `"task_id":"<id>"`;
-   `egress.jsonl` shows `decision:"allow"` with `resolved_ip`; Traffic page Task filter
-   (`GET /api/traffic?task_id=<id>`) lists it.
-4. Bypass check (worker cannot skip the recorder):
-   ```bash
-   EGIP=$(docker inspect artex-egress-<id> --format '{{(index .NetworkSettings.Networks "artex-task-<id>").IPAddress}}')
-   docker exec artex-worker-<id> curl -sS -x http://$EGIP:3128 -m 5 http://example.com   # 403
-   docker exec artex-worker-<id> curl -sS -x socks5h://$EGIP:1080 -m 5 http://example.com # reset
-   ```
-5. Finding binding: `POST /api/exploration/findings/<finding_id>/traffic`
-   `{"traffic_refs":[{"traffic_id":"<id>","role":"proof","note":"..."}]}` → version bumps;
-   UI finding detail shows "Linked traffic". Note: `report_finding.traffic_refs` is
-   ignored while System → Settings → `agent_traffic_binding` is OFF (default);
-   manual/API binding is unaffected.
+1. Create/run a task whose worker runs `curl -sS https://example.com` (Bash tool).
+2. Expect in the task: the command result contains `Example Domain`.
+3. `egress.jsonl` for the task shows `capture-http`/`capture-https-connect` rows; the
+   Traffic page lists the exchange (host `example.com`).
+4. Finding binding: `POST /api/exploration/findings/<finding_id>/traffic`
+   `{"traffic_refs":[{"traffic_id":"<id>","role":"proof","note":"..."}]}` → version
+   bumps; UI finding detail shows "Linked traffic". `report_finding.traffic_refs` is
+   ignored while System → Settings → `agent_traffic_binding` is OFF (default).
 
 ## Tests
 
-- Go: `go build ./...`; focused: `go test ./traffic -run 'RecordExternal|Page'`,
-  `go test ./server -run 'RecorderIngest'`, `go test ./sandbox -run 'ClientAllowList|ValidateEnv'`,
-  `go test ./agent -run 'RecordingProxyExempt'`.
-  macOS-only failures: tests binding `127.0.0.2` and the docker unix-socket path test.
+- Go: `go build ./...`; focused: `go test ./traffic -run 'DeleteOlderThan|Page'`,
+  `go test ./server -run 'TrafficRetention|NativeHTTPReceipt|CustomTool'`,
+  `go test ./sandbox -run 'TaskResolverFile|ValidateEnv'`, `go test ./agent`.
+- macOS-only failures: tests binding `127.0.0.2` and Docker unix-socket tests.
 - Web: `cd web && npm ci && npx tsc --noEmit && node scripts/check-i18n.mjs &&
-  node --import ./scripts/register-alias.mjs --test "src/app/(main)/function/traffic/_state/traffic-page.reducer.test.mjs"`.
+  npm run test:reducers`.
 
 ## Open items / next steps
 
-- SOCKS5/UDP/raw-TCP content recording is out of scope by design (#946 v1). A future
-  option: peek the first bytes, MITM only TLS-over-SOCKS whose client trusts the CA.
-- No upstream sync process (fork is ahead of BaaRai/ARTEX by the commits above — sync
-  deliberately, expect conflicts in `sandbox/docker.go`, `server/customtool.go`,
-  `agent/sandbox.go`, `traffic/`).
-- Disk growth is now bounded for raw traffic by `traffic_retention_days` (default off /
-  keep forever). `data/evidence` still grows with bound finding evidence by design;
-  unreferenced snapshots are reaped by the existing evidence GC after 24 h.
-- The old scratch clone `/Users/fengguo/Downloads/tmp/ARTEX` was deleted; do not recreate it.
+- **Task attribution for the capture chain**: the egress proxy knows the task; add the
+  task id to the capture marker / panel ingest so exchanges carry `task_id`, then the
+  Traffic and Findings picker Task filters cover worker rows again.
+- Upstream sync: merge `BaaRai/ARTEX` main regularly; expect conflicts when a fork change
+  touches `sandbox/docker.go`, `sandbox/proxy.go`, `sandbox/types.go`,
+  `agent/sandbox.go`, `server/customtool.go` or `traffic/capture.go`.
+- SOCKS5/UDP/raw-TCP content recording remains out of scope upstream (audit-only or
+  unrecorded); Kubernetes backend ignores the capture chain.
+- Traffic disk growth: retention defaults to off; watch `data/traffic` + `data/evidence`.
 
 ## Conventions
 
-- New design notes go under `docs/` (topic docs like `traffic-recorder-sidecar.md`) and are
-  linked from `docs/ARCHITECTURE.md`; do not create parallel design trees.
+- New design notes go under `docs/` and are linked from `docs/ARCHITECTURE.md`; do not
+  create parallel design trees.
 - Machine-specific changes never go into tracked files (use `.env`,
   `docker-compose.node01.yml` + `.git/info/exclude`, host units).
 - Secrets stay on the host: `~/artex/.env`, `keys/secret.key`, `data/evidence/blobs`;

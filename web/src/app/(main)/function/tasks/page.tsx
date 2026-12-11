@@ -49,7 +49,7 @@ import { AssetInterceptRulesEditor } from "@/components/asset-intercept-rules-ed
 import { StatusBadge } from "@/components/status-badge";
 import { TablePagination } from "@/components/table-pagination";
 import { TaskLLMProfileChain } from "@/components/task-llm-profile-chain";
-import { TaskTemplateControls } from "@/components/task-template-controls";
+import { TaskTemplateControls, type TaskTemplateDrafts } from "@/components/task-template-controls";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -123,18 +123,21 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useQueryState } from "@/hooks/use-query-state";
 import { intlLocale, t } from "@/i18n";
 import { api } from "@/lib/api";
+import { COVERAGE_PROFILES } from "@/lib/coverage-frontier";
 import { formatBytes, formatTokens } from "@/lib/format";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
 import { setVisibleInterval } from "@/lib/polling";
 import { type SortDirection, useStoredSortPreference } from "@/lib/sort-preference";
 import type {
   Company,
+  CoverageProfile,
   DeleteTaskOptions,
   DeleteTaskResult,
   Task,
   TaskArchive,
   TaskArchiveState,
   TaskCategory,
+  TaskMode,
   TaskStatus,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -2838,6 +2841,7 @@ function CategoryManagementSheet({
   const [state, dispatch] = React.useReducer(categoryManagementSheetReducer, initialCategoryManagementSheetState);
   const { open, deleteDialogOpen: deleteOpen } = state;
   const { view: selectedView, draftName } = state.editor;
+  const newCategoryDraft = React.useRef<string | null>(null);
   const { pending: saving } = state.requests.save;
   const { pending: deleting } = state.requests.delete;
   const { movingTaskID, activeTaskID } = state.drag;
@@ -2852,7 +2856,9 @@ function CategoryManagementSheet({
   React.useEffect(() => {
     if (open && !wasOpen.current) {
       const first = categories[0];
-      if (first) {
+      if (newCategoryDraft.current != null) {
+        dispatch({ type: "viewSelected", view: "new", draftName: newCategoryDraft.current });
+      } else if (first) {
         dispatch({ type: "viewSelected", view: first.id, draftName: first.name });
       } else if (tasks.some((task) => task.category_id == null)) {
         dispatch({ type: "viewSelected", view: "uncategorized", draftName: "" });
@@ -2888,7 +2894,7 @@ function CategoryManagementSheet({
   };
 
   const startNew = () => {
-    selectView("new", "");
+    selectView("new", newCategoryDraft.current ?? "");
   };
 
   async function saveCategory() {
@@ -2898,6 +2904,7 @@ function CategoryManagementSheet({
     try {
       if (selectedView === "new") {
         const created = await api.createTaskCategory(name);
+        newCategoryDraft.current = null;
         selectView(created.id, created.name);
         toast.success(t("Category created"));
       } else {
@@ -3042,7 +3049,11 @@ function CategoryManagementSheet({
                       <Input
                         id="task-category-name"
                         value={draftName}
-                        onChange={(event) => dispatch({ type: "draftNameChanged", draftName: event.target.value })}
+                        onChange={(event) => {
+                          if (selectedView === "new")
+                            newCategoryDraft.current = event.target.value.trim() ? event.target.value : null;
+                          dispatch({ type: "draftNameChanged", draftName: event.target.value });
+                        }}
                         placeholder={t("e.g. External assessment")}
                         maxLength={80}
                         onKeyDown={(event) => {
@@ -3193,8 +3204,11 @@ function CreateTaskSheet({
     heartbeatMin,
     seedFirstIntent,
     coverageEnabled,
+    taskMode,
+    coverageProfile,
     interceptRules,
     targetGateMode,
+    turbo,
     credentials,
   } = form;
   const { profiles, companies } = state.options;
@@ -3206,6 +3220,8 @@ function CreateTaskSheet({
   const draftIdRef = React.useRef<string>("");
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const sheetContentRef = React.useRef<HTMLDivElement>(null);
+  // Template controls unmount with the sheet content; keep their drafts here.
+  const templateDrafts = React.useRef<TaskTemplateDrafts>({ newDraft: null, seedDraft: null });
 
   // load LLM profiles once for the create-task profile picker.
   React.useEffect(() => {
@@ -3269,7 +3285,10 @@ function CreateTaskSheet({
         seedFirstIntent,
         planHeartbeatSeconds: heartbeatSec,
         coverageEnabled,
+        taskMode: taskMode === "coverage" ? "coverage" : undefined,
+        coverageProfile: taskMode === "coverage" ? coverageProfile : undefined,
         targetGate: targetGateMode === "auto" ? undefined : targetGateMode === "on",
+        turbo: turbo ? true : undefined, // omitted when off, so an untouched form sends the same payload as before
         interceptRules: interceptRules
           .map((r) => ({ ...r, pattern: r.pattern.trim() }))
           .filter((r) => r.pattern !== ""),
@@ -3317,6 +3336,7 @@ function CreateTaskSheet({
         <div className="flex-1 overflow-y-auto p-6">
           <div className="grid gap-5">
             <TaskTemplateControls
+              drafts={templateDrafts}
               description={description}
               goal={goal}
               categoryID={categoryID}
@@ -3611,6 +3631,45 @@ function CreateTaskSheet({
                   </p>
                 </div>
                 <div className="grid gap-2">
+                  <Label htmlFor="task-mode">{t("Task mode")}</Label>
+                  <NativeSelect
+                    id="task-mode"
+                    className="w-80"
+                    value={taskMode}
+                    onChange={(e) => setField({ taskMode: e.target.value as TaskMode })}
+                  >
+                    <NativeSelectOption value="goal">{t("Goal (stop once goals are proven)")}</NativeSelectOption>
+                    <NativeSelectOption value="coverage">
+                      {t("Coverage (exhaust surface x risk frontier)")}
+                    </NativeSelectOption>
+                  </NativeSelect>
+                  <p className="text-muted-foreground text-xs">
+                    {t(
+                      "Goal mode finishes as soon as all goals are proven. Coverage mode builds a surface x risk frontier and keeps planning until every cell is verified, vulnerable, out of scope, or waived.",
+                    )}
+                  </p>
+                </div>
+                {taskMode === "coverage" && (
+                  <div className="grid gap-2">
+                    <Label htmlFor="coverage-profile">{t("Coverage profile")}</Label>
+                    <NativeSelect
+                      id="coverage-profile"
+                      className="w-80"
+                      value={coverageProfile}
+                      onChange={(e) => setField({ coverageProfile: e.target.value as CoverageProfile })}
+                    >
+                      <NativeSelectOption value="web_api">{t("Web / API")}</NativeSelectOption>
+                      <NativeSelectOption value="auth_access">{t("Auth & Access")}</NativeSelectOption>
+                      <NativeSelectOption value="recon_surface">{t("Recon Surface")}</NativeSelectOption>
+                    </NativeSelect>
+                    <p className="text-muted-foreground text-xs">
+                      {t("Risk classes: {classes}", {
+                        classes: COVERAGE_PROFILES[coverageProfile].riskClasses.join(", "),
+                      })}
+                    </p>
+                  </div>
+                )}
+                <div className="grid gap-2">
                   <Label htmlFor="target-gate-mode">{t("Network target gate")}</Label>
                   <NativeSelect
                     id="target-gate-mode"
@@ -3635,6 +3694,22 @@ function CreateTaskSheet({
                         )}
                       </p>
                     )}
+                </div>
+                <div className="grid gap-2">
+                  <div className="flex items-center gap-2">
+                    <Switch
+                      id="task-turbo"
+                      aria-describedby="task-turbo-note"
+                      checked={turbo}
+                      onCheckedChange={(checked) => setField({ turbo: checked })}
+                    />
+                    <Label htmlFor="task-turbo">{t("Turbo mode (accept approvals automatically)")}</Label>
+                  </div>
+                  <p id="task-turbo-note" className="text-muted-foreground text-xs">
+                    {t(
+                      "Off by default. While on, approval requests of this task are accepted automatically and recorded as Turbo decisions instead of waiting for an operator. Block rules, the target gate, sandbox egress and other network controls still apply. Approvals of persistent changes (custom tools, MCP servers, skills) and of commands a deny rule may match still wait for an operator. Editable mid-run from the task overview.",
+                    )}
+                  </p>
                 </div>
               </CollapsibleContent>
             </Collapsible>
