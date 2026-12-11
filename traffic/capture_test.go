@@ -251,3 +251,31 @@ func TestRecordViewsStampsTaskID(t *testing.T) {
 		t.Fatalf("task_id = %q, want 42", got)
 	}
 }
+
+// A marker that names a task attributes the recorded exchanges to it.
+func TestCaptureMarkerAttributesTask(t *testing.T) {
+	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "attributed")
+	}))
+	defer plain.Close()
+	leg := startDirectLeg(t, map[string]string{"plain.example:80": strings.TrimPrefix(plain.URL, "http://")})
+	tr, _, proxyURL := startProxy(t)
+	u, err := url.Parse(proxyURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.User = url.UserPassword(CaptureMarkerUser, strconv.Itoa(leg.port())+":"+tr.CaptureToken()+":42")
+	client := proxyClient(t, tr, u.String())
+	client.Transport.(*http.Transport).DisableKeepAlives = true
+	resp, err := client.Get("http://plain.example/task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	waitFor(t, "recorded task exchange", func() bool {
+		var id string
+		err := tr.DB().QueryRow(`SELECT task_id FROM exchanges WHERE host='plain.example'`).Scan(&id)
+		return err == nil && id == "42"
+	})
+}
